@@ -1,0 +1,17 @@
+# Python
+/backend/.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+
+# Lokale Daten
+/data/
+
+# Zugangsdaten
+.env
+.env.*
+!.env.example
+
+# Flutter (zusätzlich zur frontend/.gitignore)
+/frontend/.dart_tool/
+/frontend/build/
