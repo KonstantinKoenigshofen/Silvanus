@@ -176,11 +176,12 @@ def test_rejects_file_exceeding_size_limit(
 
 
 
+
 @pytest.mark.parametrize(
     "offset, expected_status",
     [
-        (0, 201),   # Genau am Limit
-        (-1, 413),  # Ein Byte über dem Limit
+        (0, 201),
+        (-1, 413),
     ],
 )
 def test_upload_size_boundary(
@@ -188,9 +189,12 @@ def test_upload_size_boundary(
 ):
     wav_content = create_test_wav()
 
+    # Eigenes Verzeichnis für Audiodateien
+    upload_dir = tmp_path / "recordings"
+
     monkeypatch.setattr(
         "app.main.UPLOAD_DIR",
-        tmp_path,
+        upload_dir,
     )
 
     monkeypatch.setattr(
@@ -211,10 +215,86 @@ def test_upload_size_boundary(
 
     assert response.status_code == expected_status
 
-    saved_files = list(tmp_path.iterdir())
+    # Nur gespeicherte Audiodateien überprüfen
+    saved_files = list(upload_dir.iterdir())
 
     if expected_status == 201:
         assert len(saved_files) == 1
         assert saved_files[0].read_bytes() == wav_content
     else:
         assert saved_files == []
+
+
+
+def test_get_recording_after_upload():
+    # Arrange: Gültige WAV-Datei hochladen
+    upload_response = client.post(
+        "/recordings",
+        files={
+            "file": (
+                "forest.wav",
+                create_test_wav(),
+                "audio/wav",
+            )
+        },
+    )
+
+    assert upload_response.status_code == 201
+
+    recording_id = upload_response.json()["id"]
+
+    # Act: Aufnahme über die API abrufen
+    response = client.get(
+        f"/recordings/{recording_id}"
+    )
+
+    # Assert: Gespeicherte Metadaten prüfen
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["id"] == recording_id
+    assert data["filename"] == "forest.wav"
+    assert data["status"] == "uploaded"
+    assert "uploaded_at" in data
+
+    
+def test_get_recordings_returns_all_uploads():
+    # Arrange: Zwei Aufnahmen hochladen
+    recording_ids = []
+
+    for filename in ["forest.wav", "meadow.wav"]:
+        response = client.post(
+            "/recordings",
+            files={
+                "file": (
+                    filename,
+                    create_test_wav(),
+                    "audio/wav",
+                )
+            },
+        )
+
+        assert response.status_code == 201
+        recording_ids.append(response.json()["id"])
+
+    # Act: Alle Aufnahmen abrufen
+    response = client.get("/recordings")
+
+    # Assert
+    assert response.status_code == 200
+
+    recordings = response.json()
+
+    assert isinstance(recordings, list)
+    assert len(recordings) == 2
+
+    assert {r["id"] for r in recordings} == set(recording_ids)
+
+    assert {r["filename"] for r in recordings} == {
+        "forest.wav",
+        "meadow.wav",
+    }
+
+    assert all(r["status"] == "uploaded" for r in recordings)
+

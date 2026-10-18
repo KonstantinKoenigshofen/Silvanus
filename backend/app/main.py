@@ -13,12 +13,20 @@ from app.services.file_storage import (
     save_recording,
 )
 
+from app.repositories.recording_repository import (
+    create_recording,
+    get_recording as find_recording,
+    list_recordings,
+)
+
+
 app = FastAPI(title="Silvanus API")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-UPLOAD_DIR = PROJECT_ROOT / "data" / "recordings"
 
-# Maximale Uploadgröße: 50 MiB
+UPLOAD_DIR = PROJECT_ROOT / "data" / "recordings"
+DB_PATH = PROJECT_ROOT / "data" / "ecosense.db"
+
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 
@@ -30,7 +38,7 @@ def health():
 @app.post("/recordings", status_code=201)
 def upload_recording(file: UploadFile = File(...)):
 
-    # 1. Audiodatei validieren
+    # 1. Datei validieren
     try:
         validate_wav(file.filename, file.file)
 
@@ -40,12 +48,12 @@ def upload_recording(file: UploadFile = File(...)):
             detail=str(exc)
         ) from exc
 
-    # 2. Eindeutige ID erzeugen
+    # 2. Eindeutige ID erstellen
     recording_id = str(uuid4())
 
-    # 3. Datei mit Größenbegrenzung speichern
+    # 3. Audiodatei speichern
     try:
-        save_recording(
+        file_path = save_recording(
             audio_stream=file.file,
             recording_id=recording_id,
             upload_dir=UPLOAD_DIR,
@@ -58,8 +66,48 @@ def upload_recording(file: UploadFile = File(...)):
             detail=str(exc)
         ) from exc
 
-    # 4. Erfolgreichen Upload bestätigen
+    # 4. Metadaten in SQLite speichern
+    try:
+        create_recording(
+            db_path=DB_PATH,
+            recording_id=recording_id,
+            filename=file.filename,
+            file_path=file_path,
+        )
+
+    except Exception:
+        # WAV-Datei entfernen, falls DB-Speicherung fehlschlägt
+        file_path.unlink(missing_ok=True)
+        raise
+
     return {
         "id": recording_id,
         "status": "uploaded"
     }
+
+
+@app.get("/recordings/{recording_id}")
+def read_recording(recording_id: str):
+
+    recording = find_recording(
+        db_path=DB_PATH,
+        recording_id=recording_id,
+    )
+
+    if recording is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Aufnahme nicht gefunden"
+        )
+
+    return {
+        "id": recording["id"],
+        "filename": recording["filename"],
+        "status": recording["status"],
+        "uploaded_at": recording["uploaded_at"],
+    }
+
+
+@app.get("/recordings")
+def read_recordings():
+    return list_recordings(db_path=DB_PATH)
