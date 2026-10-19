@@ -1,0 +1,241 @@
+
+import pytest
+import sqlite3
+from unittest.mock import Mock
+
+from app.repositories.recording_repository import (
+    initialize_database,
+)
+from app.repositories.detection_repository import (
+    list_detections,
+)
+from app.services.recording_analysis_service import (
+    RecordingAnalysisService,
+)
+
+
+def insert_test_recording(db_path, recording_id, audio_path):
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            """
+            INSERT INTO recordings (
+                id, filename, file_path,
+                status, uploaded_at
+            )
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                recording_id,
+                "birds.wav",
+                str(audio_path),
+                "uploaded",
+                "2026-10-19T12:00:00+00:00",
+            ),
+        )
+
+
+
+
+
+def test_analyze_unknown_recording(tmp_path):
+    db_path = tmp_path / "test.db"
+    initialize_database(db_path)
+
+    birdnet_service = Mock()
+    service = RecordingAnalysisService(
+        birdnet_service=birdnet_service,
+        db_path=db_path,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Aufnahme nicht gefunden",
+    ):
+        service.analyze_recording("unknown-id")
+
+    birdnet_service.analyze.assert_not_called()
+
+
+def test_analyze_recording_handles_birdnet_failure(tmp_path):
+    db_path = tmp_path / "test.db"
+    initialize_database(db_path)
+
+    recording_id = "recording-123"
+    audio_path = tmp_path / "birds.wav"
+
+    insert_test_recording(
+        db_path, recording_id, audio_path
+    )
+
+    birdnet_service = Mock()
+    birdnet_service.analyze.side_effect = RuntimeError(
+        "BirdNET analysis failed"
+    )
+
+    service = RecordingAnalysisService(
+        birdnet_service=birdnet_service,
+        db_path=db_path,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="BirdNET analysis failed",
+    ):
+        service.analyze_recording(recording_id)
+
+    assert list_detections(db_path, recording_id) == []
+
+
+def test_analyze_recording_with_no_detections(tmp_path):
+    db_path = tmp_path / "test.db"
+    initialize_database(db_path)
+
+    recording_id = "recording-123"
+    audio_path = tmp_path / "birds.wav"
+
+    insert_test_recording(
+        db_path, recording_id, audio_path
+    )
+
+    birdnet_service = Mock()
+    birdnet_service.analyze.return_value = []
+
+    service = RecordingAnalysisService(
+        birdnet_service=birdnet_service,
+        db_path=db_path,
+    )
+
+    detections = service.analyze_recording(recording_id)
+
+    assert detections == []
+    birdnet_service.analyze.assert_called_once_with(
+        audio_path
+    )
+    assert list_detections(db_path, recording_id) == []
+
+
+
+    
+def test_reanalysis_returns_new_results_without_saving(
+    tmp_path,
+):
+    # Arrange
+    db_path = tmp_path / "test.db"
+    initialize_database(db_path)
+
+    recording_id = "recording-123"
+    audio_path = tmp_path / "birds.wav"
+
+    insert_test_recording(
+        db_path,
+        recording_id,
+        audio_path,
+    )
+
+    first_results = [
+        {
+            "species_name": "Buteo buteo_Common Buzzard",
+            "start_seconds": 0.0,
+            "end_seconds": 3.0,
+            "confidence": 0.93,
+        }
+    ]
+
+    second_results = [
+        {
+            "species_name": "Erithacus rubecula_European Robin",
+            "start_seconds": 3.0,
+            "end_seconds": 6.0,
+            "confidence": 0.78,
+        }
+    ]
+
+    birdnet_service = Mock()
+    birdnet_service.analyze.side_effect = [
+        first_results,
+        second_results,
+    ]
+
+    service = RecordingAnalysisService(
+        birdnet_service=birdnet_service,
+        db_path=db_path,
+    )
+
+    # Act: Erste Analyse
+    first_detections = service.analyze_recording(
+        recording_id
+    )
+
+    # Act: Erneute Analyse
+    second_detections = service.analyze_recording(
+        recording_id
+    )
+
+    # Assert: Jeder Aufruf liefert seine Ergebnisse
+    assert first_detections == first_results
+    assert second_detections == second_results
+
+    # BirdNET wurde zweimal aufgerufen
+    assert birdnet_service.analyze.call_count == 2
+
+    # Der Service hat nichts in SQLite gespeichert
+    assert list_detections(
+        db_path,
+        recording_id,
+    ) == []
+
+
+
+def test_analyze_recording_returns_detections_without_saving(
+    tmp_path,
+):
+    # Arrange
+    db_path = tmp_path / "ecosense-test.db"
+    initialize_database(db_path)
+
+    recording_id = "recording-123"
+    audio_path = tmp_path / "birds.wav"
+
+    insert_test_recording(
+        db_path,
+        recording_id,
+        audio_path,
+    )
+
+    expected_detections = [
+        {
+            "species_name": "Buteo buteo_Common Buzzard",
+            "start_seconds": 0.0,
+            "end_seconds": 3.0,
+            "confidence": 0.93,
+        }
+    ]
+
+    birdnet_service = Mock()
+    birdnet_service.analyze.return_value = (
+        expected_detections
+    )
+
+    service = RecordingAnalysisService(
+        birdnet_service=birdnet_service,
+        db_path=db_path,
+    )
+
+    # Act
+    detections = service.analyze_recording(recording_id)
+
+    # Assert 1: Analyseergebnisse zurückgeben
+    assert detections == expected_detections
+
+    # Assert 2: Richtigen Dateipfad verwenden
+    birdnet_service.analyze.assert_called_once_with(
+        audio_path
+    )
+
+    # Assert 3: Noch nichts in SQLite speichern
+    saved_detections = list_detections(
+        db_path,
+        recording_id,
+    )
+
+    assert saved_detections == []

@@ -4,6 +4,7 @@ import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 
 
 def initialize_database(db_path: Path) -> None:
@@ -21,6 +22,41 @@ def initialize_database(db_path: Path) -> None:
                 uploaded_at TEXT NOT NULL
             )
         """)
+
+        # Prüfen, welche Spalten bereits existieren
+        columns = {
+            row[1]
+            for row in connection.execute(
+                "PRAGMA table_info(recordings)"
+            )
+        }
+
+        # Bestehende Datenbanken bei Bedarf erweitern
+        if "last_successful_analysis_at" not in columns:
+            connection.execute(
+                """
+                ALTER TABLE recordings
+                ADD COLUMN last_successful_analysis_at TEXT
+                """
+            )
+
+    
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS detections (
+                id TEXT PRIMARY KEY,
+                recording_id TEXT NOT NULL,
+                species_name TEXT NOT NULL,
+                start_seconds REAL NOT NULL,
+                end_seconds REAL NOT NULL,
+                confidence REAL NOT NULL,
+
+                FOREIGN KEY (recording_id)
+                    REFERENCES recordings(id)
+            )
+            """
+        )
+
         connection.commit()
 
 
@@ -96,3 +132,82 @@ def list_recordings(db_path: Path) -> list[dict]:
         return [dict(row) for row in rows]
 
 
+
+def claim_recording_for_analysis(
+    db_path: Path,
+    recording_id: str,
+) -> bool:
+    """Übernimmt eine Aufnahme atomar zur Analyse."""
+
+    with closing(sqlite3.connect(db_path)) as connection:
+        with connection:
+            cursor = connection.execute(
+                """
+                UPDATE recordings
+                SET status = 'processing'
+                WHERE id = ?
+                  AND status = 'uploaded'
+                """,
+                (recording_id,),
+            )
+
+            claimed = cursor.rowcount == 1
+
+    return claimed
+
+
+
+
+
+def finish_recording_analysis(
+    db_path: Path,
+    recording_id: str,
+    final_status: Literal["done", "failed"],
+) -> bool:
+    """Schließt eine laufende Analyse atomar ab."""
+
+    # Nur erlaubte Abschlusszustände akzeptieren
+    if final_status not in ("done", "failed"):
+        raise ValueError(
+            f"Ungültiger Abschlussstatus: {final_status}"
+        )
+
+    with closing(sqlite3.connect(db_path)) as connection:
+        with connection:
+            cursor = connection.execute(
+                """
+                UPDATE recordings
+                SET status = ?
+                WHERE id = ?
+                  AND status = 'processing'
+                """,
+                (final_status, recording_id),
+            )
+
+            finished = cursor.rowcount == 1
+
+    return finished
+
+
+
+def claim_recording_for_reanalysis(
+    db_path: Path,
+    recording_id: str,
+) -> bool:
+    """Übernimmt eine Aufnahme für eine erneute Analyse."""
+
+    with closing(sqlite3.connect(db_path)) as connection:
+        with connection:
+            cursor = connection.execute(
+                """
+                UPDATE recordings
+                SET status = 'processing'
+                WHERE id = ?
+                  AND status IN ('done', 'failed')
+                """,
+                (recording_id,),
+            )
+
+            claimed = cursor.rowcount == 1
+
+    return claimed
