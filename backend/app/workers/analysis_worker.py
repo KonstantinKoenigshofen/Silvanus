@@ -16,11 +16,13 @@ class AnalysisWorker:
         self.analysis_service = analysis_service
         self.db_path = db_path
 
+
     def process_recording(
         self,
         recording_id: str,
         *,
         reanalyze: bool = False,
+        analysis_attempt_id: str | None = None,
     ) -> int:
         """Verarbeitet eine Aufnahme und speichert Ergebnisse."""
 
@@ -48,11 +50,14 @@ class AnalysisWorker:
                 recording_id
             )
 
+
             saved_count = complete_recording_analysis(
                 db_path=self.db_path,
                 recording_id=recording_id,
                 detections=detections,
+                analysis_attempt_id=analysis_attempt_id,
             )
+
 
             return saved_count
 
@@ -62,6 +67,7 @@ class AnalysisWorker:
                 db_path=self.db_path,
                 recording_id=recording_id,
                 final_status="failed",
+                analysis_attempt_id=analysis_attempt_id,
             )
-
             raise
+

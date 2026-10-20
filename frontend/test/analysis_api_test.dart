@@ -261,6 +261,174 @@ void main() {
   );
 
 
+  test(
+    'getDetections retrieves saved BirdNET results',
+    () async {
+      // Arrange: Simulierte Backend-Antwort
+      http.Request? capturedRequest;
+
+      final expectedResults = {
+        'recording_id': '123',
+        'status': 'done',
+        'last_successful_analysis_at':
+            '2026-10-20T17:16:59+00:00',
+        'results_state': 'current',
+        'detections': [
+          {
+            'species_name':
+                'Turdus merula_Eurasian Blackbird',
+            'start_seconds': 0.0,
+            'end_seconds': 3.0,
+            'confidence': 0.830486,
+          },
+        ],
+      };
+
+      final client = MockClient((request) async {
+        capturedRequest = request;
+
+        return http.Response(
+          jsonEncode(expectedResults),
+          200,
+          headers: {
+            'content-type': 'application/json',
+          },
+        );
+      });
+
+      addTearDown(client.close);
+
+      final api = AnalysisApi(
+        client: client,
+        baseUrl: Uri.parse('http://localhost:8000'),
+      );
+
+      // Act: Analyseergebnisse abrufen
+      final results = await api.getDetections('123');
+
+      // Assert: Korrekter HTTP-Aufruf
+      expect(capturedRequest!.method, 'GET');
+
+      expect(
+        capturedRequest!.url.path,
+        '/recordings/123/detections',
+      );
+
+      // Assert: Vollständige Ergebnisse erhalten
+      expect(results, expectedResults);
+
+      expect(results['status'], 'done');
+      expect(results['results_state'], 'current');
+
+      final detections = results['detections'] as List;
+
+      expect(detections, hasLength(1));
+      expect(
+        detections.first['species_name'],
+        'Turdus merula_Eurasian Blackbird',
+      );
+    },
+  );
+
+
+  test(
+    'getDetections returns backend error details on HTTP 404',
+    () async {
+      // Arrange: Aufnahme existiert nicht
+      final client = MockClient((request) async {
+        expect(request.method, 'GET');
+
+        expect(
+          request.url.path,
+          '/recordings/123/detections',
+        );
+
+        return http.Response(
+          jsonEncode({
+            'detail': 'Aufnahme nicht gefunden',
+          }),
+          404,
+          headers: {
+            'content-type': 'application/json',
+          },
+        );
+      });
+
+      addTearDown(client.close);
+
+      final api = AnalysisApi(
+        client: client,
+        baseUrl: Uri.parse('http://localhost:8000'),
+      );
+
+      // Act + Assert
+      await expectLater(
+        api.getDetections('123'),
+        throwsA(
+          isA<AnalysisApiException>()
+              .having(
+                (error) => error.statusCode,
+                'statusCode',
+                404,
+              )
+              .having(
+                (error) => error.message,
+                'message',
+                'Aufnahme nicht gefunden',
+              ),
+        ),
+      );
+    },
+  );
+
+
+  test(
+    'startAnalysis gibt die analysis_attempt_id zurück',
+    () async {
+      // Arrange: Backend nimmt einen Auftrag an
+      // und liefert dessen eindeutige Kennung.
+      final client = MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(
+          request.url.path,
+          '/recordings/123/analyze',
+        );
+
+        expect(
+          jsonDecode(request.body),
+          {'reanalyze': false},
+        );
+
+        return http.Response(
+          jsonEncode({
+            'recording_id': '123',
+            'status': 'queued',
+            'analysis_attempt_id': 'attempt-2',
+          }),
+          202,
+          headers: {
+            'content-type': 'application/json',
+          },
+        );
+      });
+
+      addTearDown(client.close);
+
+      final api = AnalysisApi(
+        client: client,
+        baseUrl: Uri.parse('http://localhost:8000'),
+      );
+
+      // Act & Assert:
+      // Der Aufruf soll die Kennung zurückgeben.
+      await expectLater(
+        api.startAnalysis('123'),
+        completion('attempt-2'),
+      );
+    },
+  );
+
+
 }
 
 

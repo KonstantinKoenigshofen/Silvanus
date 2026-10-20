@@ -99,10 +99,18 @@ def test_http_analysis_processes_recording_and_saves_results(
 
         # API bestätigt die Annahme des Auftrags
         assert response.status_code == 202
-        assert response.json() == {
-            "recording_id": recording_id,
-            "status": "queued",
-        }
+
+        data = response.json()
+
+        assert data["recording_id"] == recording_id
+        assert data["status"] == "queued"
+
+        # NEU: Der angenommene Analyseauftrag
+        # besitzt eine eindeutige Kennung.
+        assert isinstance(data["analysis_attempt_id"], str)
+        assert data["analysis_attempt_id"]
+        analysis_attempt_id = data["analysis_attempt_id"]
+
 
     # Beim Verlassen des Kontextmanagers wird die Queue
     # kontrolliert gestoppt. Alle angenommenen Aufträge
@@ -119,20 +127,31 @@ def test_http_analysis_processes_recording_and_saves_results(
 
     assert saved_detections == expected_detections
 
-    # Assert 3: Status und Erfolgszeitpunkt gespeichert
+    # Assert 3: Status, Erfolgszeitpunkt und Analysekennung gespeichert
     with sqlite3.connect(db_path) as connection:
-        status, timestamp = connection.execute(
+        status, timestamp, completed_attempt_id = connection.execute(
             """
-            SELECT status, last_successful_analysis_at
+            SELECT
+                status,
+                last_successful_analysis_at,
+                last_completed_analysis_attempt_id
             FROM recordings
             WHERE id = ?
             """,
             (recording_id,),
         ).fetchone()
 
+    # Analyse wurde erfolgreich abgeschlossen
     assert status == "done"
+
+    # Erfolgszeitpunkt wurde gespeichert
     assert timestamp is not None
     assert datetime.fromisoformat(timestamp).tzinfo is not None
+
+    # NEU: Die abgeschlossene Analyse muss exakt
+    # dieselbe Kennung besitzen wie der HTTP-202-Auftrag.
+    assert completed_attempt_id == analysis_attempt_id
+
 
     # Assert 4: Kein echtes BirdNET-Modell geladen
     model_loader.assert_not_called()

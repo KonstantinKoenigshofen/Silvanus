@@ -40,6 +40,16 @@ def initialize_database(db_path: Path) -> None:
                 """
             )
 
+
+        # Kennung des zuletzt abgeschlossenen
+        # Analyseversuchs ergänzen.
+        if "last_completed_analysis_attempt_id" not in columns:
+            connection.execute(
+                """
+                ALTER TABLE recordings
+                ADD COLUMN last_completed_analysis_attempt_id TEXT
+                """
+            )
     
         connection.execute(
             """
@@ -121,7 +131,12 @@ def list_recordings(db_path: Path) -> list[dict]:
 
         cursor = connection.execute(
             """
-            SELECT id, filename, status, uploaded_at
+            SELECT
+                id,
+                filename,
+                status,
+                uploaded_at,
+                last_completed_analysis_attempt_id
             FROM recordings
             ORDER BY uploaded_at DESC
             """
@@ -157,12 +172,11 @@ def claim_recording_for_analysis(
 
 
 
-
-
 def finish_recording_analysis(
     db_path: Path,
     recording_id: str,
     final_status: Literal["done", "failed"],
+    analysis_attempt_id: str | None = None,
 ) -> bool:
     """Schließt eine laufende Analyse atomar ab."""
 
@@ -177,16 +191,27 @@ def finish_recording_analysis(
             cursor = connection.execute(
                 """
                 UPDATE recordings
-                SET status = ?
+                SET
+                    status = ?,
+                    last_completed_analysis_attempt_id =
+                        COALESCE(
+                            ?,
+                            last_completed_analysis_attempt_id
+                        )
                 WHERE id = ?
                   AND status = 'processing'
                 """,
-                (final_status, recording_id),
+                (
+                    final_status,
+                    analysis_attempt_id,
+                    recording_id,
+                ),
             )
 
             finished = cursor.rowcount == 1
 
     return finished
+
 
 
 

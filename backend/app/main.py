@@ -272,11 +272,16 @@ def start_recording_analysis(
             detail="Analysewarteschlange nicht verfügbar",
         )
 
-    # 4. Auftrag in die Hintergrundwarteschlange einreihen
+
+    # 4. Eindeutige Kennung für diesen Analyseversuch erzeugen
+    analysis_attempt_id = str(uuid4())
+
+    # 5. Auftrag mit Kennung in die Warteschlange einreihen
     try:
         accepted = analysis_queue.submit(
             recording_id,
             reanalyze=payload.reanalyze,
+            analysis_attempt_id=analysis_attempt_id,
         )
     except RuntimeError as exc:
         raise HTTPException(
@@ -290,10 +295,11 @@ def start_recording_analysis(
             detail="Analyseauftrag bereits eingereiht",
         )
 
-    # 5. Sofort antworten – nicht auf BirdNET warten
+    # 6. Sofort antworten – nicht auf BirdNET warten
     return {
         "recording_id": recording_id,
         "status": "queued",
+        "analysis_attempt_id": analysis_attempt_id,
     }
 
 

@@ -11,7 +11,10 @@ class AnalysisQueue:
     def __init__(self, worker):
         self.worker = worker
 
-        self._tasks: Queue[tuple[str, bool] | None] = Queue()
+        self._tasks: Queue[
+            tuple[str, bool, str | None] | None
+        ] = Queue()
+
         self._thread: Thread | None = None
 
         self._pending_ids: set[str] = set()
@@ -37,16 +40,17 @@ class AnalysisQueue:
 
             self._thread.start()
 
+
     def submit(
         self,
         recording_id: str,
         *,
         reanalyze: bool = False,
+        analysis_attempt_id: str | None = None,
     ) -> bool:
         """Reiht einen Auftrag ein, sofern er zulässig ist."""
 
         with self._pending_lock:
-            # NEU: Queue-Zustand innerhalb des Locks prüfen
             if (
                 self._stopping
                 or self._thread is None
@@ -61,7 +65,14 @@ class AnalysisQueue:
                 return False
 
             self._pending_ids.add(recording_id)
-            self._tasks.put((recording_id, reanalyze))
+
+            self._tasks.put(
+                (
+                    recording_id,
+                    reanalyze,
+                    analysis_attempt_id,
+                )
+            )
 
             return True
 
@@ -75,13 +86,24 @@ class AnalysisQueue:
                 if task is None:
                     return
 
-                recording_id, reanalyze = task
+
+                recording_id, reanalyze, analysis_attempt_id = task
 
                 try:
-                    self.worker.process_recording(
-                        recording_id,
-                        reanalyze=reanalyze,
-                    )
+                    if analysis_attempt_id is None:
+                        # Bestehende Aufrufe bleiben kompatibel.
+                        self.worker.process_recording(
+                            recording_id,
+                            reanalyze=reanalyze,
+                        )
+                    else:
+                        # Neuer Auftrag mit Analysekennung.
+                        self.worker.process_recording(
+                            recording_id,
+                            reanalyze=reanalyze,
+                            analysis_attempt_id=analysis_attempt_id,
+                        )
+
 
                 except Exception:
                     logger.exception(

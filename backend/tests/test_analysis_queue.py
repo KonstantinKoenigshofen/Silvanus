@@ -402,3 +402,52 @@ def test_queue_stop_waits_for_pending_recordings():
     # Aufträge mehr angenommen werden
     with pytest.raises(RuntimeError):
         queue.submit("recording-c")
+
+
+
+def test_queue_forwards_analysis_attempt_id_to_worker():
+    from threading import Event
+
+    from app.workers.analysis_queue import AnalysisQueue
+
+    class FakeWorker:
+        def __init__(self):
+            self.received = None
+            self.finished = Event()
+
+        def process_recording(
+            self,
+            recording_id,
+            *,
+            reanalyze=False,
+            analysis_attempt_id=None,
+        ):
+            self.received = (
+                recording_id,
+                reanalyze,
+                analysis_attempt_id,
+            )
+            self.finished.set()
+
+    worker = FakeWorker()
+    queue = AnalysisQueue(worker)
+    queue.start()
+
+    try:
+        accepted = queue.submit(
+            "recording-123",
+            reanalyze=True,
+            analysis_attempt_id="attempt-2",
+        )
+
+        assert accepted is True
+        assert worker.finished.wait(timeout=2)
+
+        assert worker.received == (
+            "recording-123",
+            True,
+            "attempt-2",
+        )
+
+    finally:
+        queue.stop()

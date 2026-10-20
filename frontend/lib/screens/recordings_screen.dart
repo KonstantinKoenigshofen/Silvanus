@@ -1,6 +1,6 @@
 
 import 'package:flutter/material.dart';
-
+import 'dart:async';
 import '../services/recordings_api.dart';
 import 'package:frontend/services/analysis_api.dart';
 
@@ -30,11 +30,34 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
 
   bool _isUploading = false;
 
+  // Timer für die automatische Statusaktualisierung
+  Timer? _analysisPollingTimer;
+
+  // Aufnahmen, deren Analyse wir beobachten
+  final Set<String> _pendingAnalysisIds = {};
+
+  final Map<String, String> _pendingAttemptIds = {};
+
+  // Verhindert überlappende Listenabrufe
+  bool _isPolling = false;
+
+  // Reanalysen, bei denen wir den neuen
+  // processing-Status noch nicht gesehen haben.
+  final Set<String> _reanalysesAwaitingProcessing = {};
+
+
   @override
   void initState() {
     super.initState();
     _recordingsFuture = widget.api.getRecordings();
   }
+
+  @override
+  void dispose() {
+    _analysisPollingTimer?.cancel();
+    super.dispose();
+  }
+
 
   Future<void> _uploadRecording() async {
     final picker = widget.pickAudioFile;
@@ -94,7 +117,12 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
   }
 
 
-  Future<void> _startAnalysis(String recordingId) async {
+
+  Future<void> _startAnalysis(
+    String recordingId, {
+    bool reanalyze = false,
+  }) async {
+
     final analysisApi = widget.analysisApi;
 
     if (analysisApi == null) {
@@ -102,10 +130,27 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
     }
 
     try {
-      // Analyseauftrag per HTTP starten
-      await analysisApi.startAnalysis(recordingId);
+      // Analyseauftrag per HTTP starten 
+      final analysisAttemptId = await analysisApi.startAnalysis(
+        recordingId,
+        reanalyze: reanalyze,
+      );
+
+
 
       if (!mounted) return;
+
+      // Bei Erstanalysen können wir zuverlässig
+      // auf den neuen Status done/failed warten.
+      //
+      // Bei Reanalysen könnte der alte Status done
+      // das Polling vorzeitig beenden.
+    _startAnalysisPolling(
+      recordingId,
+      reanalyze: reanalyze,
+      analysisAttemptId: analysisAttemptId,
+    );
+
 
       // Erfolgreiche Annahme des Auftrags anzeigen
       ScaffoldMessenger.of(context).showSnackBar(
@@ -134,7 +179,283 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
         ),
       );
     }
+    
   }
+
+
+  Future<void> _showDetections(String recordingId) async {
+    final analysisApi = widget.analysisApi;
+
+    if (analysisApi == null) {
+      return;
+    }
+
+    try {
+      // 1. Ergebnisse vom Backend abrufen
+      final results = await analysisApi.getDetections(
+        recordingId,
+      );
+
+      if (!mounted) return;
+
+      // 2. Erkennungen aus der API-Antwort lesen
+      final detections = results['detections'] as List;
+
+      // 3. Ergebnisse in einem Dialog anzeigen
+      showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          return AlertDialog(
+            title: const Text('Erkannte Vogelarten'),
+            content: SizedBox(
+              width: 500,
+              height: 300,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // NEU: Hinweis bei Ergebnissen einer
+                  // früheren erfolgreichen Analyse.
+                  if (results['results_state'] == 'previous') ...[
+                    const Row(
+                      children: [
+                        Icon(Icons.warning_amber_outlined),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Ergebnisse einer früheren Analyse',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Die letzte Analyse war nicht erfolgreich. '
+                      'Die angezeigten Erkennungen stammen aus '
+                      'einer früheren erfolgreichen Analyse.',
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+
+                  // Bestehende Ergebnisliste
+                  Expanded(
+                    child: detections.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'Keine Vogelarten erkannt',
+                            ),
+                          )
+                        : ListView.builder(
+                            itemCount: detections.length,
+                            itemBuilder: (context, index) {
+                              final detection =
+                                  detections[index] as Map<String, dynamic>;
+
+                              final confidence =
+                                  (detection['confidence'] as num)
+                                      .toDouble();
+
+                              final startSeconds =
+                                  (detection['start_seconds'] as num)
+                                      .toDouble();
+
+                              final endSeconds =
+                                  (detection['end_seconds'] as num)
+                                      .toDouble();
+
+                              final confidenceText =
+                                  '${(confidence * 100).toStringAsFixed(2).replaceAll('.', ',')} %';
+
+                              final startText = startSeconds
+                                  .toStringAsFixed(2)
+                                  .replaceAll('.', ',');
+
+                              final endText = endSeconds
+                                  .toStringAsFixed(2)
+                                  .replaceAll('.', ',');
+
+                              return ListTile(
+                                title: Text(
+                                  detection['species_name'].toString(),
+                                ),
+                                subtitle: Text(
+                                  '$startText–$endText s',
+                                ),
+                                trailing: Text(
+                                  confidenceText,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                },
+                child: const Text('Schließen'),
+              ),
+            ],
+          );
+        },
+      );
+    } on AnalysisApiException catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.message),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Analyseergebnisse konnten nicht angezeigt werden',
+          ),
+        ),
+      );
+    }
+  }
+
+
+
+  void _startAnalysisPolling(
+    String recordingId, {
+    bool reanalyze = false,
+    String? analysisAttemptId,
+  }) {
+    _pendingAnalysisIds.add(recordingId);
+
+    // Die Kennung des neu gestarteten Auftrags merken.
+    if (analysisAttemptId != null) {
+      _pendingAttemptIds[recordingId] = analysisAttemptId;
+    } else {
+      _pendingAttemptIds.remove(recordingId);
+    }
+
+    // Rückwärtskompatibilität für ältere Testantworten,
+    // die noch keine Analysekennung enthalten.
+    if (reanalyze) {
+      _reanalysesAwaitingProcessing.add(recordingId);
+    } else {
+      _reanalysesAwaitingProcessing.remove(recordingId);
+    }
+
+    _analysisPollingTimer ??= Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => _pollAnalysisStatuses(),
+    );
+  }
+
+
+
+
+  Future<void> _pollAnalysisStatuses() async {
+    // Keine parallelen HTTP-Abrufe
+    if (!mounted ||
+        _isPolling ||
+        _pendingAnalysisIds.isEmpty) {
+      return;
+    }
+
+    _isPolling = true;
+
+    try {
+      // 1. Aktuelle Aufnahmen direkt vom Backend abrufen
+      final recordings = await widget.api.getRecordings();
+
+      if (!mounted) return;
+
+      // 2. FutureBuilder mit den neuen Daten aktualisieren
+      setState(() {
+        _recordingsFuture = Future.value(recordings);
+      });
+
+      // 3. Status der aktualisierten Aufnahmen ermitteln 
+      final recordingsById = {
+        for (final recording in recordings)
+          recording['id'].toString(): recording,
+      };
+
+      _pendingAnalysisIds.removeWhere((recordingId) {
+        final recording = recordingsById[recordingId];
+
+        // Aufnahme wurde möglicherweise gelöscht.
+        if (recording == null) {
+          _pendingAttemptIds.remove(recordingId);
+          _reanalysesAwaitingProcessing.remove(recordingId);
+          return true;
+        }
+
+        final status = recording['status']?.toString();
+        final expectedAttemptId = _pendingAttemptIds[recordingId];
+
+        // NEU: Wenn wir die Kennung des aktuellen
+        // Auftrags kennen, verwenden wir sie.
+        if (expectedAttemptId != null) {
+          final completedAttemptId =
+              recording['last_completed_analysis_attempt_id'];
+
+          // Noch nicht derselbe Auftrag abgeschlossen.
+          // Auch ein alter Status "done" zählt nicht!
+          if (completedAttemptId != expectedAttemptId) {
+            return false;
+          }
+
+          // Genau unser neuer Auftrag ist abgeschlossen.
+          if (status == 'done' || status == 'failed') {
+            _pendingAttemptIds.remove(recordingId);
+            _reanalysesAwaitingProcessing.remove(recordingId);
+            return true;
+          }
+
+          return false;
+        }
+
+        // Rückwärtskompatibilität:
+        // Ältere Mock-Antworten ohne Analysekennung.
+        if (_reanalysesAwaitingProcessing.contains(recordingId)) {
+          if (status == 'processing') {
+            _reanalysesAwaitingProcessing.remove(recordingId);
+          }
+
+          return false;
+        }
+
+        return status == 'done' || status == 'failed';
+      });
+
+
+
+      // 5. Polling stoppen, wenn keine Aufträge mehr offen sind
+      if (_pendingAnalysisIds.isEmpty) {
+        _analysisPollingTimer?.cancel();
+        _analysisPollingTimer = null;
+      }
+    } catch (error) {
+      // Ein vorübergehender Netzwerkfehler
+      // soll das Polling nicht beenden.
+      debugPrint(
+        'Analysestatus konnte nicht aktualisiert werden: '
+        '$error',
+      );
+    } finally {
+      _isPolling = false;
+    }
+  }
+
+
 
 
   @override
@@ -209,7 +530,36 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
                                 ),
                         child: const Text('Analyse starten'),
                       )
-                    : null,
+                    : (recording['status'] == 'done' ||
+                            recording['status'] == 'failed')
+                        ? Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // Vorhandene Ergebnisse öffnen
+                              OutlinedButton(
+                                onPressed: widget.analysisApi == null
+                                    ? null
+                                    : () => _showDetections(
+                                          recording['id'].toString(),
+                                        ),
+                                child: const Text('Ergebnisse anzeigen'),
+                              ),
+
+                              const SizedBox(width: 8),
+
+                              // NEU: Reanalyse starten
+                              OutlinedButton(
+                                onPressed: widget.analysisApi == null
+                                    ? null
+                                    : () => _startAnalysis(
+                                          recording['id'].toString(),
+                                          reanalyze: true,
+                                        ),
+                                child: const Text('Erneut analysieren'),
+                              ),
+                            ],
+                          )
+                        : null,
               );
             },
           );

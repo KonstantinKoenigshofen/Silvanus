@@ -11,6 +11,7 @@ def complete_recording_analysis(
     db_path: Path,
     recording_id: str,
     detections: list[dict],
+    analysis_attempt_id: str | None = None,
 ) -> int:
     """Schließt eine Analyse atomar ab."""
 
@@ -28,12 +29,22 @@ def complete_recording_analysis(
                 UPDATE recordings
                 SET
                     status = 'done',
-                    last_successful_analysis_at = ?
+                    last_successful_analysis_at = ?,
+                    last_completed_analysis_attempt_id =
+                        COALESCE(
+                            ?,
+                            last_completed_analysis_attempt_id
+                        )
                 WHERE id = ?
-                  AND status = 'processing'
+                AND status = 'processing'
                 """,
-                (completed_at, recording_id),
+                (
+                    completed_at,
+                    analysis_attempt_id,
+                    recording_id,
+                ),
             )
+
 
             # Nur laufende Analysen dürfen abgeschlossen werden
             if cursor.rowcount != 1:
