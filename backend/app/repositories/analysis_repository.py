@@ -77,3 +77,61 @@ def complete_recording_analysis(
                 )
 
     return len(detections)
+
+
+
+def get_recording_analysis_snapshot(
+    db_path: Path,
+    recording_id: str,
+) -> dict | None:
+    """Liest Analyse-Metadaten und Erkennungen konsistent."""
+
+    with closing(sqlite3.connect(db_path)) as connection:
+        # Explizite Transaktion für einen gemeinsamen Snapshot
+        with connection:
+            connection.execute("BEGIN")
+
+            # 1. Analyse-Metadaten lesen
+            recording = connection.execute(
+                """
+                SELECT status, last_successful_analysis_at
+                FROM recordings
+                WHERE id = ?
+                """,
+                (recording_id,),
+            ).fetchone()
+
+            if recording is None:
+                return None
+
+            # 2. Erkennungen innerhalb derselben
+            #    Transaktion lesen
+            rows = connection.execute(
+                """
+                SELECT
+                    species_name,
+                    start_seconds,
+                    end_seconds,
+                    confidence
+                FROM detections
+                WHERE recording_id = ?
+                ORDER BY start_seconds, end_seconds, id
+                """,
+                (recording_id,),
+            ).fetchall()
+
+            detections = [
+                {
+                    "species_name": row[0],
+                    "start_seconds": row[1],
+                    "end_seconds": row[2],
+                    "confidence": row[3],
+                }
+                for row in rows
+            ]
+
+            return {
+                "status": recording[0],
+                "last_successful_analysis_at": recording[1],
+                "detections": detections,
+            }

@@ -1,0 +1,472 @@
+
+import sqlite3
+from unittest.mock import Mock
+
+from fastapi.testclient import TestClient
+
+from app import main
+from app.repositories.recording_repository import (
+    initialize_database,
+)
+
+
+def test_start_analysis_queues_uploaded_recording(
+    tmp_path,
+    monkeypatch,
+):
+    # Arrange: Isolierte Testdatenbank
+    db_path = tmp_path / "silvanus-test.db"
+    initialize_database(db_path)
+
+    monkeypatch.setattr(main, "DB_PATH", db_path)
+
+    recording_id = "recording-123"
+
+    # Bereits hochgeladene Aufnahme simulieren
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            """
+            INSERT INTO recordings (
+                id,
+                filename,
+                file_path,
+                status,
+                uploaded_at
+            )
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                recording_id,
+                "birds.wav",
+                "data/recordings/birds.wav",
+                "uploaded",
+                "2026-10-20T10:00:00+00:00",
+            ),
+        )
+
+    # Queue simulieren – kein echtes BirdNET nötig
+    analysis_queue = Mock()
+    analysis_queue.submit.return_value = True
+
+    monkeypatch.setattr(
+        main.app.state,
+        "analysis_queue",
+        analysis_queue,
+        raising=False,
+    )
+
+    client = TestClient(main.app)
+
+    # Act: Analyse über HTTP anfordern
+    response = client.post(
+        f"/recordings/{recording_id}/analyze",
+        json={"reanalyze": False},
+    )
+
+    # Assert 1: Auftrag wurde angenommen
+    assert response.status_code == 202
+
+    assert response.json() == {
+        "recording_id": recording_id,
+        "status": "queued",
+    }
+
+    # Assert 2: Queue wurde korrekt aufgerufen
+    analysis_queue.submit.assert_called_once_with(
+        recording_id,
+        reanalyze=False,
+    )
+
+
+
+def test_start_analysis_returns_404_for_missing_recording(
+    tmp_path,
+    monkeypatch,
+):
+    # Arrange
+    db_path = tmp_path / "silvanus-test.db"
+    initialize_database(db_path)
+
+    monkeypatch.setattr(main, "DB_PATH", db_path)
+
+    analysis_queue = Mock()
+    monkeypatch.setattr(
+        main.app.state,
+        "analysis_queue",
+        analysis_queue,
+        raising=False,
+    )
+
+    client = TestClient(main.app)
+
+    # Act
+    response = client.post(
+        "/recordings/does-not-exist/analyze",
+        json={"reanalyze": False},
+    )
+
+    # Assert
+    assert response.status_code == 404
+    assert response.json() == {
+        "detail": "Aufnahme nicht gefunden",
+    }
+
+    # Keine ungültigen Aufträge einreihen
+    analysis_queue.submit.assert_not_called()
+
+
+
+def test_start_analysis_rejects_invalid_recording_status(
+    tmp_path,
+    monkeypatch,
+):
+    # Arrange
+    db_path = tmp_path / "silvanus-test.db"
+    initialize_database(db_path)
+
+    monkeypatch.setattr(main, "DB_PATH", db_path)
+
+    recording_id = "recording-123"
+
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            """
+            INSERT INTO recordings (
+                id, filename, file_path,
+                status, uploaded_at
+            )
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                recording_id,
+                "birds.wav",
+                "data/recordings/birds.wav",
+                "uploaded",
+                "2026-10-20T10:00:00+00:00",
+            ),
+        )
+
+    analysis_queue = Mock()
+    monkeypatch.setattr(
+        main.app.state,
+        "analysis_queue",
+        analysis_queue,
+        raising=False,
+    )
+
+    client = TestClient(main.app)
+
+    # Act: Reanalyse anfordern, obwohl
+    # noch keine erste Analyse stattgefunden hat
+    response = client.post(
+        f"/recordings/{recording_id}/analyze",
+        json={"reanalyze": True},
+    )
+
+    # Assert
+    assert response.status_code == 409
+
+    assert response.json() == {
+        "detail": (
+            "Analyse im Status 'uploaded' nicht erlaubt"
+        ),
+    }
+
+    analysis_queue.submit.assert_not_called()
+
+
+def test_start_analysis_rejects_already_queued_recording(
+    tmp_path,
+    monkeypatch,
+):
+    # Arrange: Isolierte Datenbank
+    db_path = tmp_path / "silvanus-test.db"
+    initialize_database(db_path)
+
+    monkeypatch.setattr(main, "DB_PATH", db_path)
+
+    recording_id = "recording-123"
+
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            """
+            INSERT INTO recordings (
+                id, filename, file_path,
+                status, uploaded_at
+            )
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                recording_id,
+                "birds.wav",
+                "data/recordings/birds.wav",
+                "uploaded",
+                "2026-10-20T10:00:00+00:00",
+            ),
+        )
+
+    # Queue simuliert einen bereits vorhandenen Auftrag
+    analysis_queue = Mock()
+    analysis_queue.submit.return_value = False
+
+    monkeypatch.setattr(
+        main.app.state,
+        "analysis_queue",
+        analysis_queue,
+        raising=False,
+    )
+
+    client = TestClient(main.app)
+
+    # Act
+    response = client.post(
+        f"/recordings/{recording_id}/analyze",
+        json={"reanalyze": False},
+    )
+
+    # Assert 1: Doppelter Auftrag wird abgelehnt
+    assert response.status_code == 409
+
+    assert response.json() == {
+        "detail": "Analyseauftrag bereits eingereiht",
+    }
+
+    # Assert 2: Queue wurde korrekt angesprochen
+    analysis_queue.submit.assert_called_once_with(
+        recording_id,
+        reanalyze=False,
+    )
+
+
+
+def test_start_analysis_returns_503_when_queue_unavailable(
+    tmp_path,
+    monkeypatch,
+):
+    # Arrange: Isolierte Testdatenbank
+    db_path = tmp_path / "silvanus-test.db"
+    initialize_database(db_path)
+
+    monkeypatch.setattr(main, "DB_PATH", db_path)
+
+    recording_id = "recording-123"
+
+    # Eine gültige, hochgeladene Aufnahme anlegen
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            """
+            INSERT INTO recordings (
+                id, filename, file_path,
+                status, uploaded_at
+            )
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                recording_id,
+                "birds.wav",
+                "data/recordings/birds.wav",
+                "uploaded",
+                "2026-10-20T10:00:00+00:00",
+            ),
+        )
+
+    # Simulieren: Keine AnalysisQueue vorhanden
+    monkeypatch.setattr(
+        main.app.state,
+        "analysis_queue",
+        None,
+        raising=False,
+    )
+
+    client = TestClient(main.app)
+
+    # Act
+    response = client.post(
+        f"/recordings/{recording_id}/analyze",
+        json={"reanalyze": False},
+    )
+
+    # Assert
+    assert response.status_code == 503
+
+    assert response.json() == {
+        "detail": "Analysewarteschlange nicht verfügbar",
+    }
+
+    # Aufnahme darf nicht versehentlich
+    # den Status wechseln
+    with sqlite3.connect(db_path) as connection:
+        status = connection.execute(
+            """
+            SELECT status
+            FROM recordings
+            WHERE id = ?
+            """,
+            (recording_id,),
+        ).fetchone()[0]
+
+    assert status == "uploaded"
+
+
+def test_start_analysis_returns_503_when_queue_is_stopping(
+    tmp_path,
+    monkeypatch,
+):
+    # Arrange: Isolierte Datenbank
+    db_path = tmp_path / "silvanus-test.db"
+    initialize_database(db_path)
+
+    monkeypatch.setattr(main, "DB_PATH", db_path)
+
+    recording_id = "recording-123"
+
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            """
+            INSERT INTO recordings (
+                id, filename, file_path,
+                status, uploaded_at
+            )
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                recording_id,
+                "birds.wav",
+                "data/recordings/birds.wav",
+                "uploaded",
+                "2026-10-20T10:00:00+00:00",
+            ),
+        )
+
+    # Queue existiert, nimmt aber keine Aufträge mehr an
+    analysis_queue = Mock()
+    analysis_queue.submit.side_effect = RuntimeError(
+        "AnalysisQueue wird heruntergefahren"
+    )
+
+    monkeypatch.setattr(
+        main.app.state,
+        "analysis_queue",
+        analysis_queue,
+        raising=False,
+    )
+
+    client = TestClient(main.app)
+
+    # Act
+    response = client.post(
+        f"/recordings/{recording_id}/analyze",
+        json={"reanalyze": False},
+    )
+
+    # Assert 1: Backend meldet Nichtverfügbarkeit
+    assert response.status_code == 503
+
+    assert response.json() == {
+        "detail": "Analysewarteschlange nicht verfügbar",
+    }
+
+    # Assert 2: Queue wurde tatsächlich angesprochen
+    analysis_queue.submit.assert_called_once_with(
+        recording_id,
+        reanalyze=False,
+    )
+
+    # Assert 3: Aufnahme bleibt unverändert
+    with sqlite3.connect(db_path) as connection:
+        status = connection.execute(
+            """
+            SELECT status
+            FROM recordings
+            WHERE id = ?
+            """,
+            (recording_id,),
+        ).fetchone()[0]
+
+    assert status == "uploaded"
+
+
+def test_start_analysis_queues_reanalysis_of_completed_recording(
+    tmp_path,
+    monkeypatch,
+):
+    # Arrange: Isolierte Testdatenbank
+    db_path = tmp_path / "silvanus-test.db"
+    initialize_database(db_path)
+
+    monkeypatch.setattr(main, "DB_PATH", db_path)
+
+    recording_id = "recording-123"
+    previous_success = "2026-10-19T12:00:00+00:00"
+
+    # Aufnahme wurde bereits erfolgreich analysiert
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            """
+            INSERT INTO recordings (
+                id,
+                filename,
+                file_path,
+                status,
+                uploaded_at,
+                last_successful_analysis_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                recording_id,
+                "birds.wav",
+                "data/recordings/birds.wav",
+                "done",
+                "2026-10-19T10:00:00+00:00",
+                previous_success,
+            ),
+        )
+
+    # Queue simulieren
+    analysis_queue = Mock()
+    analysis_queue.submit.return_value = True
+
+    monkeypatch.setattr(
+        main.app.state,
+        "analysis_queue",
+        analysis_queue,
+        raising=False,
+    )
+
+    client = TestClient(main.app)
+
+    # Act: Reanalyse über HTTP anfordern
+    response = client.post(
+        f"/recordings/{recording_id}/analyze",
+        json={"reanalyze": True},
+    )
+
+    # Assert 1: Auftrag angenommen
+    assert response.status_code == 202
+
+    assert response.json() == {
+        "recording_id": recording_id,
+        "status": "queued",
+    }
+
+    # Assert 2: Reanalyse-Flag korrekt weitergegeben
+    analysis_queue.submit.assert_called_once_with(
+        recording_id,
+        reanalyze=True,
+    )
+
+    # Assert 3: Vor der tatsächlichen Verarbeitung
+    # bleiben Status und Erfolgszeitpunkt unverändert
+    with sqlite3.connect(db_path) as connection:
+        status, timestamp = connection.execute(
+            """
+            SELECT status, last_successful_analysis_at
+            FROM recordings
+            WHERE id = ?
+            """,
+            (recording_id,),
+        ).fetchone()
+
+    assert status == "done"
+    assert timestamp == previous_success

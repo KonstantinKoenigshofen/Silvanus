@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 
 import 'screens/recordings_screen.dart';
 import 'services/recordings_api.dart';
+import 'services/analysis_api.dart';
 
 void main() {
   runApp(const EcoSenseApp());
@@ -19,18 +20,34 @@ class EcoSenseApp extends StatefulWidget {
 
 class _EcoSenseAppState extends State<EcoSenseApp> {
   late final http.Client _client;
+
   late final RecordingsApi _api;
+
+  // NEU: API zum Starten von BirdNET-Analysen
+  late final AnalysisApi _analysisApi;
 
   @override
   void initState() {
     super.initState();
 
+    // Gemeinsamer HTTP-Client für beide APIs
     _client = http.Client();
-    _api = RecordingsApi(client: _client);
+
+    // Bestehende API für Aufnahmen und Uploads
+    _api = RecordingsApi(
+      client: _client,
+    );
+
+    // NEU: Analyse-API initialisieren
+    _analysisApi = AnalysisApi(
+      client: _client,
+      baseUrl: Uri.parse('http://127.0.0.1:8000'),
+    );
   }
 
   @override
   void dispose() {
+    // Gemeinsamen HTTP-Client sauber schließen
     _client.close();
     super.dispose();
   }
@@ -88,6 +105,11 @@ class _EcoSenseAppState extends State<EcoSenseApp> {
 
       home: RecordingsScreen(
         api: _api,
+
+        // NEU: Analyse-API an den Screen übergeben
+        analysisApi: _analysisApi,
+
+        // Bestehende Dateiauswahl beibehalten
         pickAudioFile: _pickAudioFile,
       ),
     );

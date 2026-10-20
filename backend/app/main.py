@@ -2,7 +2,10 @@
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, UploadFile, Request, status
+from pydantic import BaseModel
+from contextlib import asynccontextmanager
+
 
 from app.services.audio_validator import (
     InvalidAudioError,
@@ -17,10 +20,113 @@ from app.repositories.recording_repository import (
     create_recording,
     get_recording as find_recording,
     list_recordings,
+    get_recording_analysis_metadata,
 )
 
+from app.repositories.detection_repository import (
+    list_detections,
+)
 
-app = FastAPI(title="Silvanus API")
+from app.repositories.analysis_repository import (
+    get_recording_analysis_snapshot,
+)
+
+from app.services.birdnet_model_provider import BirdNETModelProvider
+from app.services.birdnet_service import BirdNETService
+from app.services.recording_analysis_service import RecordingAnalysisService
+from app.workers.analysis_worker import AnalysisWorker
+from app.workers.analysis_queue import AnalysisQueue
+
+
+
+
+
+def load_birdnet_model():
+    """Lädt das echte BirdNET-Modell bei Bedarf."""
+    import birdnet
+
+    return birdnet.load(
+        "acoustic",
+        "2.4",
+        "tf",
+        library="litert",
+    )
+
+
+class LazyBirdNETModel:
+    """Lädt das Modell erst beim ersten predict()-Aufruf."""
+
+    def __init__(self, provider: BirdNETModelProvider):
+        self._provider = provider
+
+    def predict(self, *args, **kwargs):
+        model = self._provider.get_model()
+        return model.predict(*args, **kwargs)
+
+
+def create_analysis_queue() -> AnalysisQueue:
+    """Verbindet alle Komponenten der Analysepipeline."""
+
+    # 1. Modell-Provider mit Lazy Loading
+    model_provider = BirdNETModelProvider(
+        loader=load_birdnet_model,
+    )
+
+    # 2. Adapter lädt das Modell erst bei predict()
+    lazy_model = LazyBirdNETModel(
+        provider=model_provider,
+    )
+
+    # 3. BirdNET-Service
+    birdnet_service = BirdNETService(
+        model=lazy_model,
+    )
+
+    # 4. Aufnahme-ID -> Audiodatei -> BirdNET
+    analysis_service = RecordingAnalysisService(
+        birdnet_service=birdnet_service,
+        db_path=DB_PATH,
+    )
+
+    # 5. Status und Ergebnis-Speicherung
+    worker = AnalysisWorker(
+        analysis_service=analysis_service,
+        db_path=DB_PATH,
+    )
+
+    # 6. Hintergrundwarteschlange
+    return AnalysisQueue(worker=worker)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Verwaltet Start und Ende der Hintergrundverarbeitung."""
+
+    # 1. Queue erzeugen
+    analysis_queue = create_analysis_queue()
+
+    # 2. Hintergrundthread starten
+    analysis_queue.start()
+
+    # 3. Queue für API-Endpunkte bereitstellen
+    app.state.analysis_queue = analysis_queue
+
+    try:
+        # Ab hier verarbeitet FastAPI HTTP-Requests
+        yield
+
+    finally:
+        # 4. Beim Herunterfahren kontrolliert stoppen
+        try:
+            analysis_queue.stop()
+        finally:
+            # 5. Referenz auch bei einem Fehler freigeben
+            app.state.analysis_queue = None
+
+
+
+
+app = FastAPI(lifespan=lifespan, title="Silvanus API")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -111,3 +217,122 @@ def read_recording(recording_id: str):
 @app.get("/recordings")
 def read_recordings():
     return list_recordings(db_path=DB_PATH)
+
+
+
+class AnalyzeRecordingRequest(BaseModel):
+    reanalyze: bool = False
+
+
+@app.post(
+    "/recordings/{recording_id}/analyze",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def start_recording_analysis(
+    recording_id: str,
+    payload: AnalyzeRecordingRequest,
+    request: Request,
+):
+    # 1. Prüfen, ob die Aufnahme existiert
+    recording = find_recording(DB_PATH, recording_id)
+
+    if recording is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Aufnahme nicht gefunden",
+        )
+
+    # 2. Prüfen, ob die Analyse erlaubt ist
+    current_status = recording["status"]
+
+    if payload.reanalyze:
+        allowed = current_status in ("done", "failed")
+    else:
+        allowed = current_status == "uploaded"
+
+    if not allowed:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Analyse im Status '{current_status}' "
+                "nicht erlaubt"
+            ),
+        )
+
+    # 3. Queue aus dem FastAPI-Anwendungszustand holen
+    analysis_queue = getattr(
+        request.app.state,
+        "analysis_queue",
+        None,
+    )
+
+    if analysis_queue is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Analysewarteschlange nicht verfügbar",
+        )
+
+    # 4. Auftrag in die Hintergrundwarteschlange einreihen
+    try:
+        accepted = analysis_queue.submit(
+            recording_id,
+            reanalyze=payload.reanalyze,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Analysewarteschlange nicht verfügbar",
+        ) from exc
+
+    if not accepted:
+        raise HTTPException(
+            status_code=409,
+            detail="Analyseauftrag bereits eingereiht",
+        )
+
+    # 5. Sofort antworten – nicht auf BirdNET warten
+    return {
+        "recording_id": recording_id,
+        "status": "queued",
+    }
+
+
+
+
+@app.get("/recordings/{recording_id}/detections")
+def get_recording_detections(recording_id: str):
+    """Liefert einen konsistenten Analyse-Snapshot."""
+
+    # 1. Alle Analysedaten gemeinsam lesen
+    snapshot = get_recording_analysis_snapshot(
+        db_path=DB_PATH,
+        recording_id=recording_id,
+    )
+
+    if snapshot is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Aufnahme nicht gefunden",
+        )
+
+    # 2. Ergebniszustand bestimmen
+    current_status = snapshot["status"]
+    successful_at = snapshot[
+        "last_successful_analysis_at"
+    ]
+
+    if successful_at is None:
+        results_state = "none"
+    elif current_status == "done":
+        results_state = "current"
+    else:
+        results_state = "previous"
+
+    # 3. API-Antwort zusammenstellen
+    return {
+        "recording_id": recording_id,
+        "status": current_status,
+        "last_successful_analysis_at": successful_at,
+        "results_state": results_state,
+        "detections": snapshot["detections"],
+    }

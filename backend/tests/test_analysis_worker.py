@@ -1,0 +1,508 @@
+
+import pytest
+import sqlite3
+from datetime import datetime
+from unittest.mock import Mock
+
+from app.repositories.recording_repository import (
+    initialize_database,
+)
+from app.repositories.detection_repository import (
+    create_detection,
+    list_detections,
+)
+from app.workers.analysis_worker import AnalysisWorker
+
+
+def test_worker_processes_recording_successfully(tmp_path):
+    # Arrange: Datenbank vorbereiten
+    db_path = tmp_path / "silvanus-test.db"
+    initialize_database(db_path)
+
+    recording_id = "recording-123"
+
+    # Hochgeladene Aufnahme anlegen
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            """
+            INSERT INTO recordings (
+                id, filename, file_path,
+                status, uploaded_at
+            )
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                recording_id,
+                "birds.wav",
+                "data/recordings/birds.wav",
+                "uploaded",
+                "2026-10-19T12:00:00+00:00",
+            ),
+        )
+
+    # Simulierte BirdNET-Ergebnisse
+    expected_detections = [
+        {
+            "species_name": "Buteo buteo_Common Buzzard",
+            "start_seconds": 0.0,
+            "end_seconds": 3.0,
+            "confidence": 0.93,
+        },
+        {
+            "species_name": "Erithacus rubecula_European Robin",
+            "start_seconds": 3.0,
+            "end_seconds": 6.0,
+            "confidence": 0.78,
+        },
+    ]
+
+    # RecordingAnalysisService simulieren
+    analysis_service = Mock()
+    analysis_service.analyze_recording.return_value = (
+        expected_detections
+    )
+
+    worker = AnalysisWorker(
+        analysis_service=analysis_service,
+        db_path=db_path,
+    )
+
+    # Act: Aufnahme verarbeiten
+    saved_count = worker.process_recording(recording_id)
+
+    # Assert 1: Anzahl gespeicherter Erkennungen
+    assert saved_count == 2
+
+    # Assert 2: AnalysisService wurde korrekt aufgerufen
+    analysis_service.analyze_recording.assert_called_once_with(
+        recording_id
+    )
+
+    # Assert 3: Ergebnisse stehen in SQLite
+    saved_detections = list_detections(
+        db_path,
+        recording_id,
+    )
+
+    assert saved_detections == expected_detections
+
+    # Assert 4: Status und Erfolgszeitpunkt
+    with sqlite3.connect(db_path) as connection:
+        status, timestamp = connection.execute(
+            """
+            SELECT status, last_successful_analysis_at
+            FROM recordings
+            WHERE id = ?
+            """,
+            (recording_id,),
+        ).fetchone()
+
+    assert status == "done"
+    assert timestamp is not None
+    assert datetime.fromisoformat(timestamp).tzinfo is not None
+
+
+
+def test_worker_marks_recording_failed_when_analysis_raises(
+    tmp_path,
+):
+    # Arrange
+    db_path = tmp_path / "silvanus-test.db"
+    initialize_database(db_path)
+
+    recording_id = "recording-123"
+
+    # Hochgeladene Aufnahme anlegen
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            """
+            INSERT INTO recordings (
+                id, filename, file_path,
+                status, uploaded_at
+            )
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                recording_id,
+                "birds.wav",
+                "data/recordings/birds.wav",
+                "uploaded",
+                "2026-10-19T12:00:00+00:00",
+            ),
+        )
+
+    # BirdNET-Fehler simulieren
+    analysis_service = Mock()
+    analysis_service.analyze_recording.side_effect = (
+        RuntimeError("BirdNET inference failed")
+    )
+
+    worker = AnalysisWorker(
+        analysis_service=analysis_service,
+        db_path=db_path,
+    )
+
+    # Act: Worker muss den Fehler weitergeben
+    with pytest.raises(
+        RuntimeError,
+        match="BirdNET inference failed",
+    ):
+        worker.process_recording(recording_id)
+
+    # Assert 1: BirdNET wurde aufgerufen
+    analysis_service.analyze_recording.assert_called_once_with(
+        recording_id
+    )
+
+    # Assert 2: Status wurde auf failed gesetzt
+    with sqlite3.connect(db_path) as connection:
+        status, timestamp = connection.execute(
+            """
+            SELECT status, last_successful_analysis_at
+            FROM recordings
+            WHERE id = ?
+            """,
+            (recording_id,),
+        ).fetchone()
+
+    assert status == "failed"
+
+    # Assert 3: Keine erfolgreiche Analyse vorhanden
+    assert timestamp is None
+
+    # Assert 4: Keine Erkennungen gespeichert
+    assert list_detections(db_path, recording_id) == []
+
+
+
+def test_worker_rejects_already_processing_recording(tmp_path):
+    # Arrange
+    db_path = tmp_path / "silvanus-test.db"
+    initialize_database(db_path)
+
+    recording_id = "recording-123"
+
+    # Aufnahme wird bereits verarbeitet
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            """
+            INSERT INTO recordings (
+                id, filename, file_path,
+                status, uploaded_at
+            )
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                recording_id,
+                "birds.wav",
+                "data/recordings/birds.wav",
+                "processing",
+                "2026-10-19T12:00:00+00:00",
+            ),
+        )
+
+    analysis_service = Mock()
+
+    worker = AnalysisWorker(
+        analysis_service=analysis_service,
+        db_path=db_path,
+    )
+
+    # Act: Zweiter Worker versucht dieselbe Aufnahme
+    with pytest.raises(
+        ValueError,
+        match="Aufnahme kann nicht übernommen werden",
+    ):
+        worker.process_recording(recording_id)
+
+    # Assert 1: Keine zweite Analyse ausgeführt
+    analysis_service.analyze_recording.assert_not_called()
+
+    # Assert 2: Status bleibt processing
+    with sqlite3.connect(db_path) as connection:
+        status, timestamp = connection.execute(
+            """
+            SELECT status, last_successful_analysis_at
+            FROM recordings
+            WHERE id = ?
+            """,
+            (recording_id,),
+        ).fetchone()
+
+    assert status == "processing"
+    assert timestamp is None
+
+
+
+def test_worker_reanalyzes_completed_recording(tmp_path):
+    # Arrange
+    db_path = tmp_path / "silvanus-test.db"
+    initialize_database(db_path)
+
+    recording_id = "recording-123"
+    old_timestamp = "2020-01-01T12:00:00+00:00"
+
+    # Aufnahme wurde früher bereits erfolgreich analysiert
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            """
+            INSERT INTO recordings (
+                id,
+                filename,
+                file_path,
+                status,
+                uploaded_at,
+                last_successful_analysis_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                recording_id,
+                "birds.wav",
+                "data/recordings/birds.wav",
+                "done",
+                "2020-01-01T10:00:00+00:00",
+                old_timestamp,
+            ),
+        )
+
+    # Ergebnis der vorherigen Analyse
+    create_detection(
+        db_path=db_path,
+        recording_id=recording_id,
+        species_name="Buteo buteo_Common Buzzard",
+        start_seconds=0.0,
+        end_seconds=3.0,
+        confidence=0.93,
+    )
+
+    # Neue BirdNET-Ergebnisse simulieren
+    new_detections = [
+        {
+            "species_name": "Erithacus rubecula_European Robin",
+            "start_seconds": 3.0,
+            "end_seconds": 6.0,
+            "confidence": 0.85,
+        }
+    ]
+
+    analysis_service = Mock()
+    analysis_service.analyze_recording.return_value = (
+        new_detections
+    )
+
+    worker = AnalysisWorker(
+        analysis_service=analysis_service,
+        db_path=db_path,
+    )
+
+    # Act: Erneute Analyse starten
+    saved_count = worker.process_recording(
+        recording_id,
+        reanalyze=True,
+    )
+
+    # Assert 1: Analyse wurde ausgeführt
+    assert saved_count == 1
+
+    analysis_service.analyze_recording.assert_called_once_with(
+        recording_id
+    )
+
+    # Assert 2: Alte Ergebnisse wurden ersetzt
+    saved_detections = list_detections(
+        db_path,
+        recording_id,
+    )
+
+    assert saved_detections == new_detections
+
+    # Assert 3: Status und Erfolgszeitpunkt aktualisiert
+    with sqlite3.connect(db_path) as connection:
+        status, timestamp = connection.execute(
+            """
+            SELECT status, last_successful_analysis_at
+            FROM recordings
+            WHERE id = ?
+            """,
+            (recording_id,),
+        ).fetchone()
+
+    assert status == "done"
+    assert timestamp is not None
+
+    assert datetime.fromisoformat(timestamp) > (
+        datetime.fromisoformat(old_timestamp)
+    )
+
+
+
+def test_worker_retries_failed_recording_successfully(tmp_path):
+    # Arrange
+    db_path = tmp_path / "silvanus-test.db"
+    initialize_database(db_path)
+
+    recording_id = "recording-123"
+
+    # Aufnahme mit vorheriger fehlgeschlagener Analyse
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            """
+            INSERT INTO recordings (
+                id, filename, file_path,
+                status, uploaded_at
+            )
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                recording_id,
+                "birds.wav",
+                "data/recordings/birds.wav",
+                "failed",
+                "2026-10-19T12:00:00+00:00",
+            ),
+        )
+
+    expected_detections = [
+        {
+            "species_name": "Buteo buteo_Common Buzzard",
+            "start_seconds": 0.0,
+            "end_seconds": 3.0,
+            "confidence": 0.93,
+        }
+    ]
+
+    analysis_service = Mock()
+    analysis_service.analyze_recording.return_value = (
+        expected_detections
+    )
+
+    worker = AnalysisWorker(
+        analysis_service=analysis_service,
+        db_path=db_path,
+    )
+
+    # Act: Fehlgeschlagene Analyse wiederholen
+    saved_count = worker.process_recording(
+        recording_id,
+        reanalyze=True,
+    )
+
+    # Assert
+    assert saved_count == 1
+
+    analysis_service.analyze_recording.assert_called_once_with(
+        recording_id
+    )
+
+    assert list_detections(
+        db_path,
+        recording_id,
+    ) == expected_detections
+
+    with sqlite3.connect(db_path) as connection:
+        status, timestamp = connection.execute(
+            """
+            SELECT status, last_successful_analysis_at
+            FROM recordings
+            WHERE id = ?
+            """,
+            (recording_id,),
+        ).fetchone()
+
+    assert status == "done"
+    assert timestamp is not None
+    assert datetime.fromisoformat(timestamp).tzinfo is not None
+
+
+
+def test_failed_reanalysis_preserves_previous_results(tmp_path):
+    # Arrange
+    db_path = tmp_path / "ecosense-test.db"
+    initialize_database(db_path)
+
+    recording_id = "recording-123"
+    old_timestamp = "2026-10-18T12:00:00+00:00"
+
+    # Aufnahme wurde zuvor erfolgreich analysiert
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            """
+            INSERT INTO recordings (
+                id,
+                filename,
+                file_path,
+                status,
+                uploaded_at,
+                last_successful_analysis_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                recording_id,
+                "birds.wav",
+                "data/recordings/birds.wav",
+                "done",
+                "2026-10-18T10:00:00+00:00",
+                old_timestamp,
+            ),
+        )
+
+    old_detection = {
+        "species_name": "Buteo buteo_Common Buzzard",
+        "start_seconds": 0.0,
+        "end_seconds": 3.0,
+        "confidence": 0.93,
+    }
+
+    create_detection(
+        db_path=db_path,
+        recording_id=recording_id,
+        **old_detection,
+    )
+
+    # BirdNET schlägt bei der Reanalyse fehl
+    analysis_service = Mock()
+    analysis_service.analyze_recording.side_effect = (
+        RuntimeError("BirdNET inference failed")
+    )
+
+    worker = AnalysisWorker(
+        analysis_service=analysis_service,
+        db_path=db_path,
+    )
+
+    # Act: Reanalyse starten
+    with pytest.raises(
+        RuntimeError,
+        match="BirdNET inference failed",
+    ):
+        worker.process_recording(
+            recording_id,
+            reanalyze=True,
+        )
+
+    # Assert 1: Analyse wurde versucht
+    analysis_service.analyze_recording.assert_called_once_with(
+        recording_id
+    )
+
+    # Assert 2: Alte Erkennungen bleiben erhalten
+    assert list_detections(
+        db_path,
+        recording_id,
+    ) == [old_detection]
+
+    # Assert 3: Status failed, Erfolgszeitpunkt unverändert
+    with sqlite3.connect(db_path) as connection:
+        status, timestamp = connection.execute(
+            """
+            SELECT status, last_successful_analysis_at
+            FROM recordings
+            WHERE id = ?
+            """,
+            (recording_id,),
+        ).fetchone()
+
+    assert status == "failed"
+    assert timestamp == old_timestamp

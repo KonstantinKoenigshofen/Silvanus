@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/recordings_api.dart';
+import 'package:frontend/services/analysis_api.dart';
 
 typedef PickAudioFile = Future<
     ({String filename, List<int> bytes})?
@@ -10,11 +11,13 @@ typedef PickAudioFile = Future<
 class RecordingsScreen extends StatefulWidget {
   final RecordingsApi api;
   final PickAudioFile? pickAudioFile;
+  final AnalysisApi? analysisApi;
 
   const RecordingsScreen({
     super.key,
     required this.api,
     this.pickAudioFile,
+    this.analysisApi,
   });
 
   @override
@@ -90,6 +93,50 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
     }
   }
 
+
+  Future<void> _startAnalysis(String recordingId) async {
+    final analysisApi = widget.analysisApi;
+
+    if (analysisApi == null) {
+      return;
+    }
+
+    try {
+      // Analyseauftrag per HTTP starten
+      await analysisApi.startAnalysis(recordingId);
+
+      if (!mounted) return;
+
+      // Erfolgreiche Annahme des Auftrags anzeigen
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Analyse eingereiht'),
+        ),
+      );
+    } on AnalysisApiException catch (error) {
+      if (!mounted) return;
+
+      // Fehlermeldung des Backends anzeigen
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.message),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+
+      // Beispielsweise ein Verbindungsfehler
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Verbindung zum Backend fehlgeschlagen',
+          ),
+        ),
+      );
+    }
+  }
+
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -152,7 +199,17 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
                       ? 'Hochgeladen'
                       : recording['status']?.toString()
                           ?? 'Unbekannter Status',
-                ),
+                ),         
+                trailing: recording['status'] == 'uploaded'
+                    ? OutlinedButton(
+                        onPressed: widget.analysisApi == null
+                            ? null
+                            : () => _startAnalysis(
+                                  recording['id'].toString(),
+                                ),
+                        child: const Text('Analyse starten'),
+                      )
+                    : null,
               );
             },
           );

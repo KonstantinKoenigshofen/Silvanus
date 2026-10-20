@@ -211,3 +211,29 @@ def claim_recording_for_reanalysis(
             claimed = cursor.rowcount == 1
 
     return claimed
+
+
+
+def get_recording_analysis_metadata(
+    db_path: Path,
+    recording_id: str,
+) -> dict | None:
+    """Liest den Analysezustand einer Aufnahme."""
+
+    with closing(sqlite3.connect(db_path)) as connection:
+        row = connection.execute(
+            """
+            SELECT status, last_successful_analysis_at
+            FROM recordings
+            WHERE id = ?
+            """,
+            (recording_id,),
+        ).fetchone()
+
+    if row is None:
+        return None
+
+    return {
+        "status": row[0],
+        "last_successful_analysis_at": row[1],
+    }
