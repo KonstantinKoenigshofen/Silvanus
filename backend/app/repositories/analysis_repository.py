@@ -11,7 +11,7 @@ def complete_recording_analysis(
     db_path: Path,
     recording_id: str,
     detections: list[dict],
-    analysis_attempt_id: str | None = None,
+    analysis_attempt_id: str,
 ) -> int:
     """Schließt eine Analyse atomar ab."""
 
@@ -30,18 +30,18 @@ def complete_recording_analysis(
                 SET
                     status = 'done',
                     last_successful_analysis_at = ?,
-                    last_completed_analysis_attempt_id =
-                        COALESCE(
-                            ?,
-                            last_completed_analysis_attempt_id
-                        )
+                    last_completed_analysis_attempt_id = ?,
+                    current_analysis_attempt_id = NULL,
+                    analysis_queued_at = NULL
                 WHERE id = ?
-                AND status = 'processing'
+                  AND status = 'processing'
+                  AND current_analysis_attempt_id = ?
                 """,
                 (
                     completed_at,
                     analysis_attempt_id,
                     recording_id,
+                    analysis_attempt_id,
                 ),
             )
 
@@ -50,7 +50,7 @@ def complete_recording_analysis(
             if cursor.rowcount != 1:
                 raise ValueError(
                     "Aufnahme nicht gefunden oder "
-                    "nicht im Status processing: "
+                    "nicht im Status processing mit dieser Analysekennung: "
                     f"{recording_id}"
                 )
 

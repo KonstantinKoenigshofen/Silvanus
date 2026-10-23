@@ -49,7 +49,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
   @override
   void initState() {
     super.initState();
-    _recordingsFuture = widget.api.getRecordings();
+    _recordingsFuture = _loadRecordings();
   }
 
   @override
@@ -57,6 +57,38 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
     _analysisPollingTimer?.cancel();
     super.dispose();
   }
+
+  Future<List<Map<String, dynamic>>> _loadRecordings() async {
+    final recordings = await widget.api.getRecordings();
+
+    if (!mounted) return recordings;
+
+    for (final recording in recordings) {
+      final status = recording['status'];
+      if (status != 'processing' && status != 'queued') continue;
+
+      final recordingId = recording['id'];
+      if (recordingId is! String ||
+          recordingId.isEmpty ||
+          _pendingAnalysisIds.contains(recordingId)) {
+        continue;
+      }
+
+      final currentAttemptId = recording['current_analysis_attempt_id'];
+
+      // Wartende oder laufende Analyse beobachten, ohne sie neu zu starten.
+      _startAnalysisPolling(
+        recordingId,
+        analysisAttemptId:
+            currentAttemptId is String && currentAttemptId.isNotEmpty
+                ? currentAttemptId
+                : null,
+      );
+    }
+
+    return recordings;
+  }
+
 
 
   Future<void> _uploadRecording() async {
@@ -76,17 +108,45 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
       if (selectedFile == null) return;
 
       // 2. Datei an das Backend senden
-      await widget.api.uploadRecording(
+      final uploadedRecording = await widget.api.uploadRecording(
         filename: selectedFile.filename,
         bytes: selectedFile.bytes,
       );
 
       if (!mounted) return;
 
+      final analysisStatus = uploadedRecording['analysis_status'];
+      final recordingId = uploadedRecording['id'];
+      final analysisAttemptId = uploadedRecording['analysis_attempt_id'];
+
+      if (analysisStatus == 'queued' &&
+          recordingId is String &&
+          recordingId.isNotEmpty &&
+          analysisAttemptId is String &&
+          analysisAttemptId.isNotEmpty) {
+        // Das Backend hat die Analyse bereits eingereiht.
+        // Flutter beobachtet nur den Abschluss dieses Auftrags.
+        _startAnalysisPolling(
+          recordingId,
+          analysisAttemptId: analysisAttemptId,
+        );
+      }
+
       // 3. Aufnahmenliste aktualisieren
       setState(() {
-        _recordingsFuture = widget.api.getRecordings();
+        _recordingsFuture = _loadRecordings();
       });
+
+      if (analysisStatus == 'not_queued') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Aufnahme gespeichert. Die Analyse konnte nicht '
+              'eingereiht werden. Bitte später erneut starten.',
+            ),
+          ),
+        );
+      }
 
 
     } catch (error) {
@@ -115,6 +175,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
       }
     }
   }
+
 
 
 
@@ -373,7 +434,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
 
     try {
       // 1. Aktuelle Aufnahmen direkt vom Backend abrufen
-      final recordings = await widget.api.getRecordings();
+      final recordings = await _loadRecordings();
 
       if (!mounted) return;
 
@@ -508,6 +569,9 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
             itemCount: recordings.length,
             itemBuilder: (context, index) {
               final recording = recordings[index];
+              final isQueued = recording['status'] == 'queued' ||
+                  (recording['status'] == 'uploaded' &&
+                      _pendingAnalysisIds.contains(recording['id'].toString()));
 
               return ListTile(
                 leading: const Icon(Icons.audiotrack),
@@ -516,12 +580,14 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
                       ?? 'Unbekannt',
                 ),
                 subtitle: Text(
-                  recording['status'] == 'uploaded'
-                      ? 'Hochgeladen'
-                      : recording['status']?.toString()
-                          ?? 'Unbekannter Status',
+                  isQueued
+                      ? 'Eingereiht'
+                      : recording['status'] == 'uploaded'
+                          ? 'Hochgeladen'
+                          : recording['status']?.toString()
+                              ?? 'Unbekannter Status',
                 ),         
-                trailing: recording['status'] == 'uploaded'
+                trailing: recording['status'] == 'uploaded' && !isQueued
                     ? OutlinedButton(
                         onPressed: widget.analysisApi == null
                             ? null

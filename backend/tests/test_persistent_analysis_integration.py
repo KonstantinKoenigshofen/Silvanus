@@ -1,0 +1,102 @@
+import io
+import wave
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main
+from app.repositories.analysis_job_repository import request_recording_analysis
+from app.repositories.recording_repository import create_recording, get_recording
+from app.repositories.detection_repository import list_detections
+
+
+@pytest.fixture
+def inference(monkeypatch):
+    paths = []
+    detections = [{"species_name": "Test Bird", "start_seconds": 0.0,
+                   "end_seconds": 0.1, "confidence": 0.9}]
+
+    def analyze(self, path):
+        paths.append(path)
+        return detections
+
+    monkeypatch.setattr(main.BirdNETService, "analyze", analyze)
+    loader = Mock(side_effect=AssertionError("Real model must not load"))
+    monkeypatch.setattr(main, "load_birdnet_model", loader)
+    return paths, detections, loader
+
+
+def save_queued_recording(recording_id, attempt_id):
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(16000)
+        audio.writeframes(b"\x00\x00" * 160)
+    main.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    path = main.UPLOAD_DIR / (recording_id + ".wav")
+    path.write_bytes(buffer.getvalue())
+    create_recording(main.DB_PATH, recording_id, path.name, path)
+    assert request_recording_analysis(main.DB_PATH, recording_id, attempt_id) == "uploaded"
+    return path
+
+
+def test_restart_replays_saved_job_without_new_upload_or_new_attempt(inference):
+    paths, expected, loader = inference
+    path = save_queued_recording("survivor", "persisted-attempt")
+    # No RAM queue was notified: simulate a crash immediately after DB commit.
+    with TestClient(main.app):
+        pass
+    row = get_recording(main.DB_PATH, "survivor")
+    assert row["status"] == "done"
+    assert row["last_completed_analysis_attempt_id"] == "persisted-attempt"
+    assert row["current_analysis_attempt_id"] is None
+    assert row["analysis_queued_at"] is None
+    assert paths == [path]
+    assert list_detections(main.DB_PATH, "survivor") == expected
+    # Another restart must not process a completed job again.
+    with TestClient(main.app):
+        pass
+    assert paths == [path]
+    loader.assert_not_called()
+
+
+def test_partial_replay_drains_accepted_job_and_preserves_rest_for_next_start(inference, monkeypatch):
+    paths, _, loader = inference
+    first_path = save_queued_recording("first", "first-attempt")
+    second_path = save_queued_recording("second", "second-attempt")
+    factory = main.create_analysis_queue
+
+    def failing_factory():
+        queue = factory()
+        submit = queue.submit
+        count = 0
+
+        def partial_submit(recording_id, *, analysis_attempt_id):
+            nonlocal count
+            count += 1
+            if count == 2:
+                raise RuntimeError("Replay interrupted")
+            return submit(recording_id, analysis_attempt_id=analysis_attempt_id)
+
+        queue.submit = partial_submit
+        return queue
+
+    monkeypatch.setattr(main, "create_analysis_queue", failing_factory)
+    with pytest.raises(RuntimeError, match="Replay interrupted"):
+        with TestClient(main.app):
+            pytest.fail("Replay should fail")
+    assert main.app.state.analysis_queue is None
+    assert get_recording(main.DB_PATH, "first")["status"] == "done"
+    row = get_recording(main.DB_PATH, "second")
+    assert row["status"] == "queued"
+    assert row["current_analysis_attempt_id"] == "second-attempt"
+    assert paths == [first_path]
+    monkeypatch.setattr(main, "create_analysis_queue", factory)
+    with TestClient(main.app):
+        pass
+    assert paths == [first_path, second_path]
+    assert get_recording(main.DB_PATH, "second")["last_completed_analysis_attempt_id"] == "second-attempt"
+    loader.assert_not_called()

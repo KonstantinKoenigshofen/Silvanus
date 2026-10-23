@@ -17,6 +17,7 @@ from app.services.file_storage import (
 )
 
 from app.repositories.recording_repository import (
+    initialize_database,
     create_recording,
     get_recording as find_recording,
     list_recordings,
@@ -31,13 +32,18 @@ from app.repositories.analysis_repository import (
     get_recording_analysis_snapshot,
 )
 
+from app.repositories.analysis_job_repository import (
+    request_recording_analysis,
+    cancel_queued_analysis,
+    recover_analysis_jobs,
+)
+from app.services.backend_lock import backend_instance_lock
+
 from app.services.birdnet_model_provider import BirdNETModelProvider
 from app.services.birdnet_service import BirdNETService
 from app.services.recording_analysis_service import RecordingAnalysisService
 from app.workers.analysis_worker import AnalysisWorker
 from app.workers.analysis_queue import AnalysisQueue
-
-
 
 
 
@@ -100,29 +106,27 @@ def create_analysis_queue() -> AnalysisQueue:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Verwaltet Start und Ende der Hintergrundverarbeitung."""
-
-    # 1. Queue erzeugen
-    analysis_queue = create_analysis_queue()
-
-    # 2. Hintergrundthread starten
-    analysis_queue.start()
-
-    # 3. Queue für API-Endpunkte bereitstellen
-    app.state.analysis_queue = analysis_queue
-
-    try:
-        # Ab hier verarbeitet FastAPI HTTP-Requests
-        yield
-
-    finally:
-        # 4. Beim Herunterfahren kontrolliert stoppen
+    """Bereitet gespeicherte Aufträge vor und verwaltet den Worker."""
+    with backend_instance_lock(DB_PATH):
+        initialize_database(DB_PATH)
+        queued_jobs = recover_analysis_jobs(DB_PATH)
+        analysis_queue = create_analysis_queue()
         try:
-            analysis_queue.stop()
+            analysis_queue.start()
+            app.state.analysis_queue = analysis_queue
+            for job in queued_jobs:
+                accepted = analysis_queue.submit(
+                    job["recording_id"],
+                    analysis_attempt_id=job["analysis_attempt_id"],
+                )
+                if not accepted:
+                    raise RuntimeError("Gespeicherter Analyseauftrag konnte nicht eingereiht werden")
+            yield
         finally:
-            # 5. Referenz auch bei einem Fehler freigeben
-            app.state.analysis_queue = None
-
+            try:
+                analysis_queue.stop()
+            finally:
+                app.state.analysis_queue = None
 
 
 
@@ -131,7 +135,7 @@ app = FastAPI(lifespan=lifespan, title="Silvanus API")
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 UPLOAD_DIR = PROJECT_ROOT / "data" / "recordings"
-DB_PATH = PROJECT_ROOT / "data" / "ecosense.db"
+DB_PATH = PROJECT_ROOT / "data" / "silvanus.db"
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
@@ -141,8 +145,46 @@ def health():
     return {"status": "ok"}
 
 
+def _enqueue_recording_analysis(
+    request: Request,
+    recording_id: str,
+    *,
+    reanalyze: bool = False,
+) -> str:
+    """Speichert einen Auftrag und benachrichtigt danach die RAM-Queue."""
+    analysis_queue = getattr(request.app.state, "analysis_queue", None)
+    if analysis_queue is None:
+        raise HTTPException(status_code=503, detail="Analysewarteschlange nicht verfügbar")
+
+    analysis_attempt_id = str(uuid4())
+    previous_status = request_recording_analysis(
+        DB_PATH,
+        recording_id,
+        analysis_attempt_id,
+        reanalyze=reanalyze,
+    )
+    if previous_status is None:
+        raise HTTPException(status_code=409, detail="Analyse im aktuellen Status nicht erlaubt")
+
+    try:
+        accepted = analysis_queue.submit(
+            recording_id,
+            analysis_attempt_id=analysis_attempt_id,
+        )
+    except RuntimeError as exc:
+        cancel_queued_analysis(DB_PATH, recording_id, analysis_attempt_id, previous_status)
+        raise HTTPException(
+            status_code=503, detail="Analysewarteschlange nicht verfügbar"
+        ) from exc
+    if not accepted:
+        cancel_queued_analysis(DB_PATH, recording_id, analysis_attempt_id, previous_status)
+        raise HTTPException(status_code=409, detail="Analyseauftrag bereits eingereiht")
+    return analysis_attempt_id
+
+
+
 @app.post("/recordings", status_code=201)
-def upload_recording(file: UploadFile = File(...)):
+def upload_recording(request: Request, file: UploadFile = File(...)):
 
     # 1. Datei validieren
     try:
@@ -186,10 +228,32 @@ def upload_recording(file: UploadFile = File(...)):
         file_path.unlink(missing_ok=True)
         raise
 
-    return {
+    response_data = {
         "id": recording_id,
-        "status": "uploaded"
+        "status": "uploaded",
     }
+
+    try:
+        analysis_attempt_id = _enqueue_recording_analysis(
+            request,
+            recording_id,
+        )
+    except HTTPException as exc:
+        if exc.status_code not in (409, 503):
+            raise
+
+        response_data.update({
+            "analysis_status": "not_queued",
+            "analysis_attempt_id": None,
+            "analysis_error": str(exc.detail),
+        })
+    else:
+        response_data.update({
+            "analysis_status": "queued",
+            "analysis_attempt_id": analysis_attempt_id,
+        })
+
+    return response_data
 
 
 @app.get("/recordings/{recording_id}")
@@ -211,6 +275,7 @@ def read_recording(recording_id: str):
         "filename": recording["filename"],
         "status": recording["status"],
         "uploaded_at": recording["uploaded_at"],
+        "current_analysis_attempt_id": recording["current_analysis_attempt_id"],
     }
 
 
@@ -259,41 +324,11 @@ def start_recording_analysis(
             ),
         )
 
-    # 3. Queue aus dem FastAPI-Anwendungszustand holen
-    analysis_queue = getattr(
-        request.app.state,
-        "analysis_queue",
-        None,
+    analysis_attempt_id = _enqueue_recording_analysis(
+        request,
+        recording_id,
+        reanalyze=payload.reanalyze,
     )
-
-    if analysis_queue is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Analysewarteschlange nicht verfügbar",
-        )
-
-
-    # 4. Eindeutige Kennung für diesen Analyseversuch erzeugen
-    analysis_attempt_id = str(uuid4())
-
-    # 5. Auftrag mit Kennung in die Warteschlange einreihen
-    try:
-        accepted = analysis_queue.submit(
-            recording_id,
-            reanalyze=payload.reanalyze,
-            analysis_attempt_id=analysis_attempt_id,
-        )
-    except RuntimeError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="Analysewarteschlange nicht verfügbar",
-        ) from exc
-
-    if not accepted:
-        raise HTTPException(
-            status_code=409,
-            detail="Analyseauftrag bereits eingereiht",
-        )
 
     # 6. Sofort antworten – nicht auf BirdNET warten
     return {
@@ -301,8 +336,6 @@ def start_recording_analysis(
         "status": "queued",
         "analysis_attempt_id": analysis_attempt_id,
     }
-
-
 
 
 @app.get("/recordings/{recording_id}/detections")

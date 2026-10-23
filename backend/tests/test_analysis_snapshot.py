@@ -121,6 +121,14 @@ def test_snapshot_stays_consistent_during_concurrent_write(
                 ),
             )
 
+    # Der schreibende Worker besitzt den aktuellen Analyseversuch.
+    with closing(sqlite3.connect(db_path)) as connection:
+        with connection:
+            connection.execute(
+                "UPDATE recordings SET current_analysis_attempt_id = ?, analysis_queued_at = ? WHERE id = ?",
+                ("snapshot-attempt", "2026-10-19T13:00:00+00:00", recording_id),
+            )
+
     old_detection = {
         "species_name": "Buteo buteo_Common Buzzard",
         "start_seconds": 0.0,
@@ -164,6 +172,7 @@ def test_snapshot_stays_consistent_during_concurrent_write(
                     db_path=db_path,
                     recording_id=recording_id,
                     detections=new_detections,
+                    analysis_attempt_id="snapshot-attempt",
                 )
 
                 writer_committed = True

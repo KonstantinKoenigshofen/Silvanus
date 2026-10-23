@@ -81,7 +81,6 @@ def test_start_analysis_queues_uploaded_recording(
     # Assert 2: Queue wurde korrekt aufgerufen
     analysis_queue.submit.assert_called_once_with(
         recording_id,
-        reanalyze=False,
         analysis_attempt_id=response.json()["analysis_attempt_id"],
     )
 
@@ -242,7 +241,6 @@ def test_start_analysis_rejects_already_queued_recording(
     # Assert 2: Queue wurde korrekt angesprochen
     analysis_queue.submit.assert_called_once_with(
         recording_id,
-        reanalyze=False,
         analysis_attempt_id=ANY,
     )
 
@@ -378,7 +376,6 @@ def test_start_analysis_returns_503_when_queue_is_stopping(
     # Assert 2: Queue wurde tatsächlich angesprochen
     analysis_queue.submit.assert_called_once_with(
         recording_id,
-        reanalyze=False,
         analysis_attempt_id=ANY,
     )
 
@@ -466,15 +463,14 @@ def test_start_analysis_queues_reanalysis_of_completed_recording(
     assert isinstance(data["analysis_attempt_id"], str)
     assert data["analysis_attempt_id"]
 
-    # Assert 2: Reanalyse-Flag korrekt weitergegeben
+    # Assert 2: Gespeicherte Versuchskennung an die Queue weitergegeben
     analysis_queue.submit.assert_called_once_with(
         recording_id,
-        reanalyze=True,
         analysis_attempt_id=response.json()["analysis_attempt_id"],
     )
 
     # Assert 3: Vor der tatsächlichen Verarbeitung
-    # bleiben Status und Erfolgszeitpunkt unverändert
+    # ist der neue Auftrag queued; der frühere Erfolgszeitpunkt bleibt erhalten
     with sqlite3.connect(db_path) as connection:
         status, timestamp = connection.execute(
             """
@@ -485,5 +481,5 @@ def test_start_analysis_queues_reanalysis_of_completed_recording(
             (recording_id,),
         ).fetchone()
 
-    assert status == "done"
+    assert status == "queued"
     assert timestamp == previous_success

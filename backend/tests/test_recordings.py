@@ -5,6 +5,17 @@ import pytest
 
 from fastapi.testclient import TestClient
 from app.main import app
+from unittest.mock import Mock
+
+from app import main
+from app.workers.analysis_queue import AnalysisQueue
+
+
+@pytest.fixture(autouse=True)
+def available_analysis_queue(monkeypatch):
+    queue = Mock(spec=AnalysisQueue)
+    queue.submit.return_value = True
+    monkeypatch.setattr(main.app.state, "analysis_queue", queue, raising=False)
 
 client = TestClient(app)
 
@@ -255,7 +266,7 @@ def test_get_recording_after_upload():
 
     assert data["id"] == recording_id
     assert data["filename"] == "forest.wav"
-    assert data["status"] == "uploaded"
+    assert data["status"] == "queued"
     assert "uploaded_at" in data
 
     
@@ -296,5 +307,5 @@ def test_get_recordings_returns_all_uploads():
         "meadow.wav",
     }
 
-    assert all(r["status"] == "uploaded" for r in recordings)
+    assert all(r["status"] == "queued" for r in recordings)
 

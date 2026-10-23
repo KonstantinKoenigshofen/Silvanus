@@ -16,7 +16,7 @@ def test_queue_processes_recording_in_background():
     # Hier merken wir uns den ausführenden Thread
     processing_thread_ids = []
 
-    def fake_processing(recording_id, *, reanalyze=False):
+    def fake_processing(recording_id, *, analysis_attempt_id):
         processing_thread_ids.append(get_ident())
         processed.set()
         return 2
@@ -30,10 +30,7 @@ def test_queue_processes_recording_in_background():
 
     try:
         # Act: Auftrag einreichen
-        accepted = queue.submit(
-            "recording-123",
-            reanalyze=False,
-        )
+        accepted = queue.submit('recording-123', analysis_attempt_id='attempt-123')
 
         # Assert 1: Auftrag wurde angenommen
         assert accepted is True
@@ -42,10 +39,7 @@ def test_queue_processes_recording_in_background():
         assert processed.wait(timeout=5)
 
         # Assert 3: Worker wurde korrekt aufgerufen
-        worker.process_recording.assert_called_once_with(
-            "recording-123",
-            reanalyze=False,
-        )
+        worker.process_recording.assert_called_once_with('recording-123', analysis_attempt_id='attempt-123')
 
         # Assert 4: Verarbeitung lief NICHT
         # auf dem aufrufenden Thread
@@ -64,7 +58,7 @@ def test_queue_processes_multiple_recordings_in_fifo_order():
 
     processed = []
 
-    def fake_processing(recording_id, *, reanalyze=False):
+    def fake_processing(recording_id, *, analysis_attempt_id):
         # Ersten Auftrag absichtlich blockieren
         if recording_id == "recording-a":
             first_started.set()
@@ -74,7 +68,7 @@ def test_queue_processes_multiple_recordings_in_fifo_order():
                     "Erster Auftrag wurde nicht freigegeben"
                 )
 
-        processed.append((recording_id, reanalyze))
+        processed.append((recording_id, analysis_attempt_id))
 
     worker = Mock()
     worker.process_recording.side_effect = fake_processing
@@ -84,18 +78,15 @@ def test_queue_processes_multiple_recordings_in_fifo_order():
 
     try:
         # Act: Ersten Auftrag einreichen
-        assert queue.submit("recording-a") is True
+        assert queue.submit('recording-a', analysis_attempt_id='attempt-a') is True
 
         # Warten, bis Aufnahme A verarbeitet wird
         assert first_started.wait(timeout=5)
 
         # Während A noch läuft, B und C einreihen
-        assert queue.submit(
-            "recording-b",
-            reanalyze=True,
-        ) is True
+        assert queue.submit('recording-b', analysis_attempt_id='attempt-b') is True
 
-        assert queue.submit("recording-c") is True
+        assert queue.submit('recording-c', analysis_attempt_id='attempt-c') is True
 
         # A blockiert noch: Kein Auftrag ist fertig
         assert processed == []
@@ -107,9 +98,9 @@ def test_queue_processes_multiple_recordings_in_fifo_order():
 
     # Assert: Reihenfolge überprüfen
     assert processed == [
-        ("recording-a", False),
-        ("recording-b", True),
-        ("recording-c", False),
+        ("recording-a", "attempt-a"),
+        ("recording-b", "attempt-b"),
+        ("recording-c", "attempt-c"),
     ]
 
     assert worker.process_recording.call_count == 3
@@ -123,7 +114,7 @@ def test_queue_rejects_duplicate_recordings():
 
     processed = []
 
-    def fake_processing(recording_id, *, reanalyze=False):
+    def fake_processing(recording_id, *, analysis_attempt_id):
         if recording_id == "recording-a":
             first_started.set()
 
@@ -133,7 +124,7 @@ def test_queue_rejects_duplicate_recordings():
                     "Aufnahme A wurde nicht freigegeben"
                 )
 
-        processed.append((recording_id, reanalyze))
+        processed.append((recording_id, analysis_attempt_id))
 
     worker = Mock()
     worker.process_recording.side_effect = fake_processing
@@ -143,25 +134,19 @@ def test_queue_rejects_duplicate_recordings():
 
     try:
         # 1. Aufnahme A einreichen
-        assert queue.submit("recording-a") is True
+        assert queue.submit('recording-a', analysis_attempt_id='attempt-a') is True
 
         # Warten, bis A tatsächlich verarbeitet wird
         assert first_started.wait(timeout=5)
 
         # 2. A läuft bereits -> Duplikat ablehnen
-        assert queue.submit(
-            "recording-a",
-            reanalyze=True,
-        ) is False
+        assert queue.submit('recording-a', analysis_attempt_id='attempt-a') is False
 
         # 3. Aufnahme B in die Warteschlange legen
-        assert queue.submit("recording-b") is True
+        assert queue.submit('recording-b', analysis_attempt_id='attempt-b') is True
 
         # 4. B wartet bereits -> Duplikat ablehnen
-        assert queue.submit(
-            "recording-b",
-            reanalyze=True,
-        ) is False
+        assert queue.submit('recording-b', analysis_attempt_id='attempt-b') is False
 
     finally:
         # Blockierte Analyse freigeben
@@ -172,8 +157,8 @@ def test_queue_rejects_duplicate_recordings():
 
     # Assert: Jede Aufnahme wurde genau einmal bearbeitet
     assert processed == [
-        ("recording-a", False),
-        ("recording-b", False),
+        ("recording-a", "attempt-a"),
+        ("recording-b", "attempt-b"),
     ]
 
     assert worker.process_recording.call_count == 2
@@ -188,7 +173,7 @@ def test_queue_continues_after_processing_error():
 
     processed = []
 
-    def fake_processing(recording_id, *, reanalyze=False):
+    def fake_processing(recording_id, *, analysis_attempt_id):
         processed.append(recording_id)
 
         if recording_id == "recording-a":
@@ -214,11 +199,11 @@ def test_queue_continues_after_processing_error():
 
     try:
         # Aufnahme A starten
-        assert queue.submit("recording-a") is True
+        assert queue.submit('recording-a', analysis_attempt_id='attempt-a') is True
         assert first_started.wait(timeout=5)
 
         # Aufnahme B einreihen, während A noch läuft
-        assert queue.submit("recording-b") is True
+        assert queue.submit('recording-b', analysis_attempt_id='attempt-b') is True
 
         # A freigeben -> A wirft eine Exception
         release_first.set()
@@ -246,7 +231,7 @@ def test_queue_rejects_submissions_during_shutdown(monkeypatch):
     release_processing = Event()
     shutdown_started = Event()
 
-    def fake_processing(recording_id, *, reanalyze=False):
+    def fake_processing(recording_id, *, analysis_attempt_id):
         processing_started.set()
 
         # Laufende Analyse kontrolliert blockieren
@@ -278,7 +263,7 @@ def test_queue_rejects_submissions_during_shutdown(monkeypatch):
 
     try:
         # 1. Aufnahme A starten
-        assert queue.submit("recording-a") is True
+        assert queue.submit('recording-a', analysis_attempt_id='attempt-a') is True
         assert processing_started.wait(timeout=5)
 
         # 2. Herunterfahren beginnen
@@ -290,7 +275,7 @@ def test_queue_rejects_submissions_during_shutdown(monkeypatch):
         # 3. Nach Beginn des Herunterfahrens
         # darf kein weiterer Auftrag angenommen werden
         with pytest.raises(RuntimeError):
-            queue.submit("recording-b")
+            queue.submit('recording-b', analysis_attempt_id='attempt-b')
 
     finally:
         # Laufende Analyse freigeben
@@ -305,10 +290,7 @@ def test_queue_rejects_submissions_during_shutdown(monkeypatch):
     assert not stopping_thread.is_alive()
 
     # 5. Nur Aufnahme A wurde verarbeitet
-    worker.process_recording.assert_called_once_with(
-        "recording-a",
-        reanalyze=False,
-    )
+    worker.process_recording.assert_called_once_with('recording-a', analysis_attempt_id='attempt-a')
 
 
 def test_queue_stop_waits_for_pending_recordings():
@@ -322,7 +304,7 @@ def test_queue_stop_waits_for_pending_recordings():
     stop_finished = Event()
     completed = []
 
-    def fake_processing(recording_id, *, reanalyze=False):
+    def fake_processing(recording_id, *, analysis_attempt_id):
         if recording_id == "recording-a":
             first_started.set()
 
@@ -354,11 +336,11 @@ def test_queue_stop_waits_for_pending_recordings():
 
     try:
         # 1. Aufnahme A starten
-        assert queue.submit("recording-a") is True
+        assert queue.submit('recording-a', analysis_attempt_id='attempt-a') is True
         assert first_started.wait(timeout=5)
 
         # 2. Aufnahme B wartet hinter A
-        assert queue.submit("recording-b") is True
+        assert queue.submit('recording-b', analysis_attempt_id='attempt-b') is True
 
         # 3. Herunterfahren parallel anfordern
         stopping_thread.start()
@@ -401,53 +383,30 @@ def test_queue_stop_waits_for_pending_recordings():
     # Nach dem Stoppen dürfen keine neuen
     # Aufträge mehr angenommen werden
     with pytest.raises(RuntimeError):
-        queue.submit("recording-c")
+        queue.submit('recording-c', analysis_attempt_id='attempt-c')
 
 
 
 def test_queue_forwards_analysis_attempt_id_to_worker():
-    from threading import Event
-
-    from app.workers.analysis_queue import AnalysisQueue
-
-    class FakeWorker:
-        def __init__(self):
-            self.received = None
-            self.finished = Event()
-
-        def process_recording(
-            self,
-            recording_id,
-            *,
-            reanalyze=False,
-            analysis_attempt_id=None,
-        ):
-            self.received = (
-                recording_id,
-                reanalyze,
-                analysis_attempt_id,
-            )
-            self.finished.set()
-
-    worker = FakeWorker()
+    finished = Event()
+    worker = Mock()
+    worker.process_recording.side_effect = lambda *args, **kwargs: finished.set()
     queue = AnalysisQueue(worker)
     queue.start()
-
     try:
-        accepted = queue.submit(
-            "recording-123",
-            reanalyze=True,
-            analysis_attempt_id="attempt-2",
-        )
+        assert queue.submit('recording-123', analysis_attempt_id='attempt-2')
+        assert finished.wait(timeout=2)
+    finally:
+        queue.stop()
+    worker.process_recording.assert_called_once_with('recording-123', analysis_attempt_id='attempt-2')
 
-        assert accepted is True
-        assert worker.finished.wait(timeout=2)
 
-        assert worker.received == (
-            "recording-123",
-            True,
-            "attempt-2",
-        )
-
+@pytest.mark.parametrize("attempt_id", ["", "   ", None])
+def test_queue_rejects_missing_attempt_id(attempt_id):
+    queue = AnalysisQueue(Mock())
+    queue.start()
+    try:
+        with pytest.raises(ValueError):
+            queue.submit('recording-123', analysis_attempt_id=attempt_id)
     finally:
         queue.stop()
