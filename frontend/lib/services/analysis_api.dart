@@ -1,19 +1,14 @@
-
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-
-
+import 'api_request.dart';
 
 class AnalysisApiException implements Exception {
   final int statusCode;
   final String message;
 
-  const AnalysisApiException({
-    required this.statusCode,
-    required this.message,
-  });
+  const AnalysisApiException({required this.statusCode, required this.message});
 
   @override
   String toString() {
@@ -21,14 +16,15 @@ class AnalysisApiException implements Exception {
   }
 }
 
-
 class AnalysisApi {
   final http.Client client;
   final Uri baseUrl;
+  final Duration requestTimeout;
 
   AnalysisApi({
     required this.client,
     required this.baseUrl,
+    this.requestTimeout = const Duration(seconds: 10),
   });
 
   Future<String?> startAnalysis(
@@ -41,14 +37,17 @@ class AnalysisApi {
     );
 
     // 2. HTTP-Anfrage an FastAPI senden
-    final response = await client.post(
-      uri,
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: jsonEncode({
-        'reanalyze': reanalyze,
-      }),
+    final response = await sendApiRequest(
+      client: client,
+      buildRequest: (abortTrigger) =>
+          http.AbortableRequest('POST', uri, abortTrigger: abortTrigger)
+            ..headers['Content-Type'] = 'application/json'
+            ..body = jsonEncode({'reanalyze': reanalyze}),
+      timeout: requestTimeout,
+      timeoutMessage:
+          'Zeitüberschreitung beim Analyseauftrag. '
+          'Er könnte bereits angenommen worden sein. '
+          'Die Aufnahmenliste wird aktualisiert.',
     );
 
     // 3. Prüfen, ob das Backend den Auftrag angenommen hat
@@ -62,7 +61,6 @@ class AnalysisApi {
         ),
       );
     }
-
 
     // NEU: Analysekennung aus der HTTP-202-Antwort lesen.
     try {
@@ -82,20 +80,24 @@ class AnalysisApi {
 
     // Vorläufige Abwärtskompatibilität.
     return null;
-
   }
 
-
-  Future<Map<String, dynamic>> getDetections(
-    String recordingId,
-  ) async {
+  Future<Map<String, dynamic>> getDetections(String recordingId) async {
     // 1. URL des Ergebnis-Endpunkts erstellen
     final uri = baseUrl.resolve(
       '/recordings/${Uri.encodeComponent(recordingId)}/detections',
     );
 
     // 2. Ergebnisse vom FastAPI-Backend abrufen
-    final response = await client.get(uri);
+    final response = await sendApiRequest(
+      client: client,
+      buildRequest: (abortTrigger) =>
+          http.AbortableRequest('GET', uri, abortTrigger: abortTrigger),
+      timeout: requestTimeout,
+      timeoutMessage:
+          'Zeitüberschreitung beim Laden der Analyseergebnisse. '
+          'Bitte versuche es erneut.',
+    );
 
     // 3. HTTP-Status prüfen
     if (response.statusCode != 200) {
@@ -109,33 +111,23 @@ class AnalysisApi {
       );
     }
 
-
-
     // 4. JSON-Antwort einlesen
     final decoded = jsonDecode(response.body);
 
     // 5. Sicherstellen, dass wir ein JSON-Objekt erhalten
     if (decoded is! Map<String, dynamic>) {
-      throw const FormatException(
-        'Ungültiges Format der Analyseergebnisse',
-      );
+      throw const FormatException('Ungültiges Format der Analyseergebnisse');
     }
 
     // 6. Ergebnisse zurückgeben
     return decoded;
   }
 
-
-
-  String _readErrorMessage(
-    http.Response response,
-    String fallbackMessage,
-  ) {
+  String _readErrorMessage(http.Response response, String fallbackMessage) {
     try {
       final decoded = jsonDecode(response.body);
 
-      if (decoded is Map<String, dynamic> &&
-          decoded['detail'] is String) {
+      if (decoded is Map<String, dynamic> && decoded['detail'] is String) {
         return decoded['detail'] as String;
       }
     } on FormatException {
@@ -145,5 +137,4 @@ class AnalysisApi {
 
     return fallbackMessage;
   }
-
 }
