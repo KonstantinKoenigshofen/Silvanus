@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../models/recording.dart';
 import 'api_request.dart';
 
 class RecordingTooLargeException implements Exception {
@@ -19,7 +20,7 @@ class RecordingsApi {
     this.uploadTimeout = const Duration(seconds: 60),
   });
 
-  Future<List<Map<String, dynamic>>> getRecordings() async {
+  Future<List<Recording>> getRecordings() async {
     final response = await sendApiRequest(
       client: client,
       buildRequest: (abortTrigger) => http.AbortableRequest(
@@ -39,11 +40,21 @@ class RecordingsApi {
       );
     }
 
-    final data = jsonDecode(response.body) as List<dynamic>;
-    return data.map((item) => Map<String, dynamic>.from(item as Map)).toList();
+    final data = jsonDecode(response.body);
+    if (data is! List) {
+      throw const FormatException(
+        'Für die Aufnahmenliste wird ein JSON-Array erwartet.',
+      );
+    }
+    return data.map((item) {
+      if (item is! Map<String, dynamic>) {
+        throw const FormatException('Eine Aufnahme muss ein JSON-Objekt sein.');
+      }
+      return Recording.fromJson(item);
+    }).toList();
   }
 
-  Future<Map<String, dynamic>> uploadRecording({
+  Future<RecordingUploadResult> uploadRecording({
     required String filename,
     required List<int> bytes,
   }) async {
@@ -74,8 +85,12 @@ class RecordingsApi {
       throw Exception('Upload fehlgeschlagen: HTTP ${response.statusCode}');
     }
 
-    return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+    final data = jsonDecode(response.body);
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException(
+        'Für die Uploadantwort wird ein JSON-Objekt erwartet.',
+      );
+    }
+    return RecordingUploadResult.fromJson(data);
   }
 }
-
-

@@ -252,7 +252,7 @@ void main() {
     delayed.complete(http.Response('[{"id":"123"}]', 200));
     await tester.pump();
     expect(result.error, isNull);
-    expect(result.value?.single['id'], '123');
+    expect(result.value?.single.id, '123');
     await tester.pump(const Duration(seconds: 2));
     expect(result.error, isNull);
   });

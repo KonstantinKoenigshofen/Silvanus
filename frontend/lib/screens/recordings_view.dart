@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
+import '../models/recording.dart';
 import '../services/recordings_api.dart';
 import '../services/api_request.dart';
 import '../widgets/analysis_results_dialog.dart';
@@ -27,7 +28,7 @@ class RecordingsView extends StatefulWidget {
 }
 
 class _RecordingsViewState extends State<RecordingsView> {
-  late Future<List<Map<String, dynamic>>> _recordingsFuture;
+  late Future<List<Recording>> _recordingsFuture;
 
   // Lokale Reihenfolge aller Listenabrufe, unabhängig vom Auslöser.
   int _recordingsLoadVersion = 0;
@@ -67,7 +68,7 @@ class _RecordingsViewState extends State<RecordingsView> {
     super.dispose();
   }
 
-  Future<List<Map<String, dynamic>>> _loadRecordings() async {
+  Future<List<Recording>> _loadRecordings() async {
     final loadVersion = ++_recordingsLoadVersion;
     final recordings = await widget.api.getRecordings();
 
@@ -78,23 +79,20 @@ class _RecordingsViewState extends State<RecordingsView> {
     }
 
     for (final recording in recordings) {
-      final status = recording['status'];
-      if (status != 'processing' && status != 'queued') continue;
+      if (!recording.isAnalysisPending) continue;
 
-      final recordingId = recording['id'];
-      if (recordingId is! String ||
-          recordingId.isEmpty ||
-          _pendingAnalysisIds.contains(recordingId)) {
+      final recordingId = recording.id;
+      if (_pendingAnalysisIds.contains(recordingId)) {
         continue;
       }
 
-      final currentAttemptId = recording['current_analysis_attempt_id'];
+      final currentAttemptId = recording.currentAnalysisAttemptId;
 
       // Wartende oder laufende Analyse beobachten, ohne sie neu zu starten.
       _startAnalysisPolling(
         recordingId,
         analysisAttemptId:
-            currentAttemptId is String && currentAttemptId.isNotEmpty
+            currentAttemptId != null && currentAttemptId.isNotEmpty
             ? currentAttemptId
             : null,
       );
@@ -150,14 +148,12 @@ class _RecordingsViewState extends State<RecordingsView> {
 
       if (!mounted) return;
 
-      final analysisStatus = uploadedRecording['analysis_status'];
-      final recordingId = uploadedRecording['id'];
-      final analysisAttemptId = uploadedRecording['analysis_attempt_id'];
+      final analysisStatus = uploadedRecording.analysisStatus;
+      final recordingId = uploadedRecording.id;
+      final analysisAttemptId = uploadedRecording.analysisAttemptId;
 
-      if (analysisStatus == 'queued' &&
-          recordingId is String &&
-          recordingId.isNotEmpty &&
-          analysisAttemptId is String &&
+      if (analysisStatus == UploadAnalysisStatus.queued &&
+          analysisAttemptId != null &&
           analysisAttemptId.isNotEmpty) {
         // Das Backend hat die Analyse bereits eingereiht.
         // Flutter beobachtet nur den Abschluss dieses Auftrags.
@@ -172,7 +168,7 @@ class _RecordingsViewState extends State<RecordingsView> {
         _recordingsFuture = _loadRecordings();
       });
 
-      if (analysisStatus == 'not_queued') {
+      if (analysisStatus == UploadAnalysisStatus.notQueued) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -400,8 +396,7 @@ class _RecordingsViewState extends State<RecordingsView> {
 
       // 3. Status der aktualisierten Aufnahmen ermitteln
       final recordingsById = {
-        for (final recording in recordings)
-          recording['id'].toString(): recording,
+        for (final recording in recordings) recording.id: recording,
       };
 
       _pendingAnalysisIds.removeWhere((recordingId) {
@@ -414,14 +409,13 @@ class _RecordingsViewState extends State<RecordingsView> {
           return true;
         }
 
-        final status = recording['status']?.toString();
+        final status = recording.status;
         final expectedAttemptId = _pendingAttemptIds[recordingId];
 
         // NEU: Wenn wir die Kennung des aktuellen
         // Auftrags kennen, verwenden wir sie.
         if (expectedAttemptId != null) {
-          final completedAttemptId =
-              recording['last_completed_analysis_attempt_id'];
+          final completedAttemptId = recording.lastCompletedAnalysisAttemptId;
 
           // Noch nicht derselbe Auftrag abgeschlossen.
           // Auch ein alter Status "done" zählt nicht!
@@ -430,7 +424,7 @@ class _RecordingsViewState extends State<RecordingsView> {
           }
 
           // Genau unser neuer Auftrag ist abgeschlossen.
-          if (status == 'done' || status == 'failed') {
+          if (recording.isAnalysisFinished) {
             _pendingAttemptIds.remove(recordingId);
             _reanalysesAwaitingProcessing.remove(recordingId);
             return true;
@@ -442,14 +436,14 @@ class _RecordingsViewState extends State<RecordingsView> {
         // Rückwärtskompatibilität:
         // Ältere Mock-Antworten ohne Analysekennung.
         if (_reanalysesAwaitingProcessing.contains(recordingId)) {
-          if (status == 'processing') {
+          if (status == RecordingStatus.processing) {
             _reanalysesAwaitingProcessing.remove(recordingId);
           }
 
           return false;
         }
 
-        return status == 'done' || status == 'failed';
+        return recording.isAnalysisFinished;
       });
 
       // 5. Polling stoppen, wenn keine Aufträge mehr offen sind
@@ -544,7 +538,7 @@ class _RecordingsViewState extends State<RecordingsView> {
   }
 
   Widget _buildRecordings() {
-    return FutureBuilder<List<Map<String, dynamic>>>(
+    return FutureBuilder<List<Recording>>(
       future: _recordingsFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
@@ -596,7 +590,7 @@ class _RecordingsViewState extends State<RecordingsView> {
                 itemCount: recordings.length,
                 itemBuilder: (context, index) {
                   final recording = recordings[index];
-                  final recordingId = recording['id'].toString();
+                  final recordingId = recording.id;
                   final isStartingAnalysis = _startingAnalysisIds.contains(
                     recordingId,
                   );

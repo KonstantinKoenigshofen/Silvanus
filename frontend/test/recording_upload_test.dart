@@ -1,4 +1,3 @@
-
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -6,10 +5,10 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:frontend/services/recordings_api.dart';
+import 'package:frontend/models/recording.dart';
 
 void main() {
   test('uploadRecording sends WAV file to backend', () async {
-
     // Arrange: Backend simulieren
     final mockClient = MockClient((request) async {
       expect(request.method, 'POST');
@@ -27,10 +26,7 @@ void main() {
       expect(request.body, contains('TEST_AUDIO_CONTENT'));
 
       return http.Response(
-        jsonEncode({
-          'id': 'recording-123',
-          'status': 'uploaded',
-        }),
+        jsonEncode({'id': 'recording-123', 'status': 'uploaded'}),
         201,
       );
     });
@@ -46,7 +42,7 @@ void main() {
     );
 
     // Assert: Backend-Antwort überprüfen
-    expect(result['id'], 'recording-123');
-    expect(result['status'], 'uploaded');
+    expect(result.id, 'recording-123');
+    expect(result.status, RecordingStatus.uploaded);
   });
 }

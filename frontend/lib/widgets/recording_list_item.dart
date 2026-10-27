@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../models/recording.dart';
+
 /// Stellt eine Aufnahme dar. HTTP-Aufrufe und Timer gehören in die Datenansicht.
 class RecordingListItem extends StatelessWidget {
-  final Map<String, dynamic> recording;
+  final Recording recording;
   final bool isStartingAnalysis;
   final bool isAnalysisPending;
   final VoidCallback? onStartAnalysis;
@@ -21,23 +23,24 @@ class RecordingListItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final status = recording['status'];
+    final status = recording.status;
     final isQueued =
-        status == 'queued' || (status == 'uploaded' && isAnalysisPending);
+        status == RecordingStatus.queued ||
+        (status == RecordingStatus.uploaded && isAnalysisPending);
     final statusLabel = isQueued
         ? 'Eingereiht'
-        : status == 'uploaded'
+        : status == RecordingStatus.uploaded
         ? 'Hochgeladen'
-        : status?.toString() ?? 'Unbekannter Status';
+        : recording.rawStatus ?? 'Unbekannter Status';
     final actions = <Widget>[
-      if (status == 'uploaded' && !isQueued)
+      if (status == RecordingStatus.uploaded && !isQueued)
         OutlinedButton(
           onPressed: onStartAnalysis,
           child: Text(
             isStartingAnalysis ? 'Wird angefordert...' : 'Analyse starten',
           ),
         ),
-      if (status == 'done' || status == 'failed') ...[
+      if (recording.isAnalysisFinished) ...[
         OutlinedButton(
           onPressed: onShowResults,
           child: const Text('Ergebnisse anzeigen'),
@@ -60,7 +63,7 @@ class RecordingListItem extends StatelessWidget {
             vertical: 8,
           ),
           leading: const Icon(Icons.audiotrack),
-          title: Text(recording['filename']?.toString() ?? 'Unbekannt'),
+          title: Text(recording.filename ?? 'Unbekannt'),
           subtitle: compact
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
