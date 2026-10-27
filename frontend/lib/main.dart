@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:file_picker/file_picker.dart';
@@ -6,19 +5,20 @@ import 'package:file_picker/file_picker.dart';
 import 'screens/recordings_screen.dart';
 import 'services/recordings_api.dart';
 import 'services/analysis_api.dart';
+import 'theme/silvanus_theme.dart';
 
 void main() {
-  runApp(const EcoSenseApp());
+  runApp(const SilvanusApp());
 }
 
-class EcoSenseApp extends StatefulWidget {
-  const EcoSenseApp({super.key});
+class SilvanusApp extends StatefulWidget {
+  const SilvanusApp({super.key});
 
   @override
-  State<EcoSenseApp> createState() => _EcoSenseAppState();
+  State<SilvanusApp> createState() => _SilvanusAppState();
 }
 
-class _EcoSenseAppState extends State<EcoSenseApp> {
+class _SilvanusAppState extends State<SilvanusApp> {
   late final http.Client _client;
 
   late final RecordingsApi _api;
@@ -34,9 +34,7 @@ class _EcoSenseAppState extends State<EcoSenseApp> {
     _client = http.Client();
 
     // Bestehende API für Aufnahmen und Uploads
-    _api = RecordingsApi(
-      client: _client,
-    );
+    _api = RecordingsApi(client: _client);
 
     // NEU: Analyse-API initialisieren
     _analysisApi = AnalysisApi(
@@ -53,9 +51,7 @@ class _EcoSenseAppState extends State<EcoSenseApp> {
   }
 
   // Öffnet den nativen Windows-Dateidialog
-  Future<({String filename, List<int> bytes})?>
-      _pickAudioFile() async {
-
+  Future<({String filename, List<int> bytes})?> _pickAudioFile() async {
     // 1. Datei auswählen
     final file = await FilePicker.pickFile(
       type: FileType.custom,
@@ -85,10 +81,7 @@ class _EcoSenseAppState extends State<EcoSenseApp> {
     }
 
     // 4. Datei an unseren Screen zurückgeben
-    return (
-      filename: file.name,
-      bytes: bytes,
-    );
+    return (filename: file.name, bytes: bytes);
   }
 
   @override
@@ -96,12 +89,7 @@ class _EcoSenseAppState extends State<EcoSenseApp> {
     return MaterialApp(
       title: 'Silvanus',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.green,
-        ),
-        useMaterial3: true,
-      ),
+      theme: SilvanusTheme.light,
 
       home: RecordingsScreen(
         api: _api,
