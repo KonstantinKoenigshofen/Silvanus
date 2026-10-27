@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'dart:async';
 import '../services/recordings_api.dart';
 import '../services/api_request.dart';
+import '../widgets/analysis_results_dialog.dart';
 import 'package:frontend/services/analysis_api.dart';
 
 typedef PickAudioFile =
@@ -26,6 +27,9 @@ class RecordingsScreen extends StatefulWidget {
 class _RecordingsScreenState extends State<RecordingsScreen> {
   late Future<List<Map<String, dynamic>>> _recordingsFuture;
 
+  // Lokale Reihenfolge aller Listenabrufe, unabhängig vom Auslöser.
+  int _recordingsLoadVersion = 0;
+
   bool _isRetryingRecordings = false;
   bool _isUploading = false;
 
@@ -40,7 +44,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
 
   final Map<String, String> _pendingAttemptIds = {};
 
-  // Verhindert überlappende Listenabrufe
+  // Verhindert überlappende Polling-Abrufe
   bool _isPolling = false;
 
   String? _pollingErrorMessage;
@@ -62,9 +66,14 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
   }
 
   Future<List<Map<String, dynamic>>> _loadRecordings() async {
+    final loadVersion = ++_recordingsLoadVersion;
     final recordings = await widget.api.getRecordings();
 
-    if (!mounted) return recordings;
+    // Ein inzwischen gestarteter Abruf hat Vorrang. Auch die Beobachtung
+    // darf nicht mehr aus einem überholten Listenstand ergänzt werden.
+    if (!mounted || loadVersion != _recordingsLoadVersion) {
+      return recordings;
+    }
 
     for (final recording in recordings) {
       final status = recording['status'];
@@ -290,104 +299,26 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
 
       if (!mounted) return;
 
-      // 2. Erkennungen aus der API-Antwort lesen
-      final detections = results['detections'] as List;
+      // 2. Den Ergebniszustand unabhängig von der Trefferzahl auswerten.
+      final resultsState = switch (results['results_state']) {
+        'none' => AnalysisResultsState.none,
+        'current' => AnalysisResultsState.current,
+        'previous' => AnalysisResultsState.previous,
+        _ => throw const FormatException('Unbekannter Ergebniszustand'),
+      };
+      final analysisStatus = results['status'] as String?;
+      final detections = (results['detections'] as List)
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList();
 
-      // 3. Ergebnisse in einem Dialog anzeigen
+      // 3. Für den Hinweis gilt der Status dieses Ergebnissnapshots.
       showDialog<void>(
         context: context,
-        builder: (dialogContext) {
-          return AlertDialog(
-            title: const Text('Erkannte Vogelarten'),
-            content: SizedBox(
-              width: 500,
-              height: 300,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // NEU: Hinweis bei Ergebnissen einer
-                  // früheren erfolgreichen Analyse.
-                  if (results['results_state'] == 'previous') ...[
-                    const Row(
-                      children: [
-                        Icon(Icons.warning_amber_outlined),
-                        SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Ergebnisse einer früheren Analyse',
-                            style: TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Die letzte Analyse war nicht erfolgreich. '
-                      'Die angezeigten Erkennungen stammen aus '
-                      'einer früheren erfolgreichen Analyse.',
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-
-                  // Bestehende Ergebnisliste
-                  Expanded(
-                    child: detections.isEmpty
-                        ? const Center(child: Text('Keine Vogelarten erkannt'))
-                        : ListView.builder(
-                            itemCount: detections.length,
-                            itemBuilder: (context, index) {
-                              final detection =
-                                  detections[index] as Map<String, dynamic>;
-
-                              final confidence =
-                                  (detection['confidence'] as num).toDouble();
-
-                              final startSeconds =
-                                  (detection['start_seconds'] as num)
-                                      .toDouble();
-
-                              final endSeconds =
-                                  (detection['end_seconds'] as num).toDouble();
-
-                              final confidenceText =
-                                  '${(confidence * 100).toStringAsFixed(2).replaceAll('.', ',')} %';
-
-                              final startText = startSeconds
-                                  .toStringAsFixed(2)
-                                  .replaceAll('.', ',');
-
-                              final endText = endSeconds
-                                  .toStringAsFixed(2)
-                                  .replaceAll('.', ',');
-
-                              return ListTile(
-                                title: Text(
-                                  detection['species_name'].toString(),
-                                ),
-                                subtitle: Text('$startText–$endText s'),
-                                trailing: Text(
-                                  confidenceText,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  Navigator.of(dialogContext).pop();
-                },
-                child: const Text('Schließen'),
-              ),
-            ],
-          );
-        },
+        builder: (_) => AnalysisResultsDialog(
+          resultsState: resultsState,
+          analysisStatus: analysisStatus,
+          detections: detections,
+        ),
       );
     } on ApiTimeoutException catch (error) {
       if (!mounted) return;
@@ -448,11 +379,16 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
 
     _isPolling = true;
 
+    // _loadRecordings vergibt die Version synchron vor seinem ersten await.
+    // Deshalb gehört diese unmittelbar danach gelesene Version zu diesem GET.
+    final loadFuture = _loadRecordings();
+    final loadVersion = _recordingsLoadVersion;
+
     try {
       // 1. Aktuelle Aufnahmen direkt vom Backend abrufen
-      final recordings = await _loadRecordings();
+      final recordings = await loadFuture;
 
-      if (!mounted) return;
+      if (!mounted || loadVersion != _recordingsLoadVersion) return;
 
       // 2. FutureBuilder mit den neuen Daten aktualisieren
       setState(() {
@@ -520,7 +456,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
         _analysisPollingTimer = null;
       }
     } on ApiTimeoutException {
-      if (!mounted) return;
+      if (!mounted || loadVersion != _recordingsLoadVersion) return;
 
       // Die letzte erfolgreiche Liste bleibt sichtbar. Keine Snackbarflut.
       setState(() {
@@ -530,6 +466,8 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
             'Neuer Versuch erfolgt automatisch.';
       });
     } catch (error) {
+      if (!mounted || loadVersion != _recordingsLoadVersion) return;
+
       // Ein vorübergehender Netzwerkfehler
       // soll das Polling nicht beenden.
       debugPrint(
