@@ -7,6 +7,8 @@ class RecordingListItem extends StatelessWidget {
   final Recording recording;
   final bool isStartingAnalysis;
   final bool isAnalysisPending;
+  final bool isDeleting;
+  final VoidCallback? onDelete;
   final VoidCallback? onStartAnalysis;
   final VoidCallback? onReanalyze;
   final VoidCallback? onShowResults;
@@ -16,6 +18,8 @@ class RecordingListItem extends StatelessWidget {
     required this.recording,
     required this.isStartingAnalysis,
     required this.isAnalysisPending,
+    this.isDeleting = false,
+    this.onDelete,
     this.onStartAnalysis,
     this.onReanalyze,
     this.onShowResults,
@@ -35,28 +39,35 @@ class RecordingListItem extends StatelessWidget {
     final actions = <Widget>[
       if (status == RecordingStatus.uploaded && !isQueued)
         OutlinedButton(
-          onPressed: onStartAnalysis,
+          onPressed: isDeleting ? null : onStartAnalysis,
           child: Text(
             isStartingAnalysis ? 'Wird angefordert...' : 'Analyse starten',
           ),
         ),
       if (recording.isAnalysisFinished) ...[
         OutlinedButton(
-          onPressed: onShowResults,
+          onPressed: isDeleting ? null : onShowResults,
           child: const Text('Ergebnisse anzeigen'),
         ),
         OutlinedButton(
-          onPressed: onReanalyze,
+          onPressed: isDeleting ? null : onReanalyze,
           child: Text(
             isStartingAnalysis ? 'Wird angefordert...' : 'Erneut analysieren',
           ),
         ),
       ],
+      OutlinedButton(
+        onPressed: isDeleting ? null : onDelete,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: Theme.of(context).colorScheme.error,
+        ),
+        child: Text(isDeleting ? 'Wird gelöscht...' : 'Löschen'),
+      ),
     ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact = constraints.maxWidth < 640;
+        final compact = constraints.maxWidth < 1000;
         return ListTile(
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 24,

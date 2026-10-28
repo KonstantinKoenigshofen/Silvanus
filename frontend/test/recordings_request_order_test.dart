@@ -62,11 +62,7 @@ class _Backend {
   var analysisPosts = 0;
   String? lastAnalysisPath;
 
-  _Backend({
-    this.reload,
-    this.recovery,
-    this.includeC = false,
-  }) {
+  _Backend({this.reload, this.recovery, this.includeC = false}) {
     client = MockClient(_handle);
   }
 
@@ -205,6 +201,8 @@ void main() {
         );
         await _settle(tester);
         expect(_button('c', 'Erneut analysieren'), findsOneWidget);
+        await tester.ensureVisible(_button('c', 'Erneut analysieren'));
+        await _settle(tester);
         await tester.tap(_button('c', 'Erneut analysieren'));
         await _settle(tester);
         expect(

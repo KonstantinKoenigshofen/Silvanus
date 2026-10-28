@@ -9,6 +9,19 @@ class RecordingTooLargeException implements Exception {
   const RecordingTooLargeException();
 }
 
+class RecordingDeleteException implements Exception {
+  final int statusCode;
+  final String message;
+
+  const RecordingDeleteException({
+    required this.statusCode,
+    required this.message,
+  });
+
+  @override
+  String toString() => 'RecordingDeleteException($statusCode): $message';
+}
+
 class RecordingsApi {
   final http.Client client;
   final Duration requestTimeout;
@@ -52,6 +65,46 @@ class RecordingsApi {
       }
       return Recording.fromJson(item);
     }).toList();
+  }
+
+  Future<void> deleteRecording(String recordingId) async {
+    final response = await sendApiRequest(
+      client: client,
+      buildRequest: (abortTrigger) => http.AbortableRequest(
+        'DELETE',
+        Uri.parse(
+          'http://127.0.0.1:8000/recordings/'
+          '${Uri.encodeComponent(recordingId)}',
+        ),
+        abortTrigger: abortTrigger,
+      ),
+      timeout: requestTimeout,
+      timeoutMessage:
+          'Zeitüberschreitung beim Löschen. '
+          'Die Aufnahme könnte bereits gelöscht sein. '
+          'Die Liste wird aktualisiert.',
+    );
+
+    // Eine anderweitig bereits entfernte Aufnahme bleibt ebenfalls entfernt.
+    if (response.statusCode == 204 || response.statusCode == 404) return;
+
+    throw RecordingDeleteException(
+      statusCode: response.statusCode,
+      message: _readDeleteErrorMessage(response),
+    );
+  }
+
+  String _readDeleteErrorMessage(http.Response response) {
+    try {
+      final data = jsonDecode(response.body);
+      if (data is Map<String, dynamic>) {
+        final detail = data['detail'];
+        if (detail is String && detail.trim().isNotEmpty) return detail;
+      }
+    } on FormatException {
+      // Beispielsweise eine HTML-Antwort eines vorgeschalteten Servers.
+    }
+    return 'Löschen fehlgeschlagen (HTTP ${response.statusCode}).';
   }
 
   Future<RecordingUploadResult> uploadRecording({

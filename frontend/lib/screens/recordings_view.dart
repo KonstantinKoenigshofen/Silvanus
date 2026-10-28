@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
+import '../controllers/recordings_controller.dart';
 import '../models/recording.dart';
 import '../services/recordings_api.dart';
 import '../services/api_request.dart';
+import '../services/audio_file_picker.dart';
 import '../widgets/analysis_results_dialog.dart';
 import '../widgets/recording_list_item.dart';
 import 'package:frontend/services/analysis_api.dart';
 
-typedef PickAudioFile =
-    Future<({String filename, List<int> bytes})?> Function();
+// Bestehende Imports über View/Screen bleiben für den Picker-Typ gültig.
+export '../services/audio_file_picker.dart' show PickAudioFile;
 
 /// Verwaltet die Aufnahmeabläufe unabhängig von der App-Navigation.
 class RecordingsView extends StatefulWidget {
@@ -28,13 +30,7 @@ class RecordingsView extends StatefulWidget {
 }
 
 class _RecordingsViewState extends State<RecordingsView> {
-  late Future<List<Recording>> _recordingsFuture;
-
-  // Lokale Reihenfolge aller Listenabrufe, unabhängig vom Auslöser.
-  int _recordingsLoadVersion = 0;
-
-  bool _isRetryingRecordings = false;
-  bool _isUploading = false;
+  late final RecordingsController _recordingsController;
 
   // Timer für die automatische Statusaktualisierung
   Timer? _analysisPollingTimer;
@@ -42,8 +38,11 @@ class _RecordingsViewState extends State<RecordingsView> {
   // Aufnahmen, deren Analyse wir beobachten
   final Set<String> _pendingAnalysisIds = {};
 
-  // Aufnahmen, deren HTTP-Startauftrag gerade auf eine Antwort wartet.
-  final Set<String> _startingAnalysisIds = {};
+  // Die Sperre umfasst Bestätigungsdialog und anschließende HTTP-Anfrage.
+  final Set<String> _deletingRecordingIds = {};
+
+  // Entwertet Ergebnisabrufe beim Öffnen einer Löschbestätigung je Aufnahme.
+  final Map<String, int> _recordingActionVersions = {};
 
   final Map<String, String> _pendingAttemptIds = {};
 
@@ -59,24 +58,39 @@ class _RecordingsViewState extends State<RecordingsView> {
   @override
   void initState() {
     super.initState();
-    _recordingsFuture = _loadRecordings();
+    _recordingsController = RecordingsController(
+      api: widget.api,
+      analysisApi: widget.analysisApi,
+    )..addListener(_onRecordingsChanged);
+    unawaited(_loadRecordings());
+  }
+
+  void _onRecordingsChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     _analysisPollingTimer?.cancel();
+    _recordingsController.removeListener(_onRecordingsChanged);
+    _recordingsController.dispose();
     super.dispose();
   }
 
-  Future<List<Recording>> _loadRecordings() async {
-    final loadVersion = ++_recordingsLoadVersion;
-    final recordings = await widget.api.getRecordings();
-
-    // Ein inzwischen gestarteter Abruf hat Vorrang. Auch die Beobachtung
-    // darf nicht mehr aus einem überholten Listenstand ergänzt werden.
-    if (!mounted || loadVersion != _recordingsLoadVersion) {
-      return recordings;
+  Future<RecordingsLoadResult?> _loadRecordings({
+    bool background = false,
+    bool retry = false,
+  }) async {
+    final result = await (retry
+        ? _recordingsController.retry()
+        : _recordingsController.load(background: background));
+    if (!mounted ||
+        result == null ||
+        !_recordingsController.isCurrent(result)) {
+      return null;
     }
+    final recordings = result.recordings;
+    if (recordings == null) return result;
 
     for (final recording in recordings) {
       if (!recording.isAnalysisPending) continue;
@@ -98,113 +112,170 @@ class _RecordingsViewState extends State<RecordingsView> {
       );
     }
 
-    return recordings;
+    return result;
   }
 
-  Future<void> _retryLoadRecordings() async {
-    // Auch mehrere Aufrufe vor dem nächsten Widget-Neuaufbau abfangen.
-    if (!mounted || _isRetryingRecordings) return;
+  bool _hasActiveAnalysis(Recording recording) {
+    final attemptId = recording.currentAnalysisAttemptId;
+    return recording.isAnalysisPending ||
+        (attemptId != null && attemptId.isNotEmpty) ||
+        _recordingsController.isStartingAnalysis(recording.id) ||
+        _pendingAnalysisIds.contains(recording.id);
+  }
 
-    final retryFuture = _loadRecordings();
+  bool _canDeleteRecording(Recording recording) {
+    final knownRemovableStatus =
+        recording.status == RecordingStatus.uploaded ||
+        recording.isAnalysisFinished;
+    return knownRemovableStatus &&
+        !_hasActiveAnalysis(recording) &&
+        !_deletingRecordingIds.contains(recording.id) &&
+        !_recordingsController.isDeleted(recording.id);
+  }
+
+  Future<void> _deleteRecording(Recording recording) async {
+    if (!mounted) return;
+    final recordingId = recording.id;
+    final latestRecording =
+        _recordingsController.recordingById(recordingId) ?? recording;
+    if (!_canDeleteRecording(latestRecording)) return;
+
+    // Synchron sperren: auch gespeicherte alte Callbacks öffnen keinen
+    // zweiten Dialog und starten währenddessen keinen Analyseauftrag.
     setState(() {
-      _isRetryingRecordings = true;
-      _recordingsFuture = retryFuture;
+      _deletingRecordingIds.add(recordingId);
+      _recordingActionVersions[recordingId] =
+          (_recordingActionVersions[recordingId] ?? 0) + 1;
     });
+    var requestSent = false;
 
     try {
-      await retryFuture;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          constraints: const BoxConstraints(maxWidth: 560),
+          title: const Text('Aufnahme löschen?'),
+          content: Text(
+            '„${recording.filename ?? 'Unbekannte Aufnahme'}“ wird dauerhaft '
+            'gelöscht. Dabei werden die gespeicherte WAV-Datei und alle gespeicherten '
+            'Analyseergebnisse dieser Aufnahme entfernt.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Abbrechen'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(dialogContext).colorScheme.error,
+                foregroundColor: Theme.of(dialogContext).colorScheme.onError,
+              ),
+              child: const Text('Endgültig löschen'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+
+      // Ein Hintergrundabruf kann während des Dialogs einen neuen Versuch
+      // entdeckt haben. Der alte Zeilensnapshot ist dann nicht maßgeblich.
+      final currentRecording =
+          _recordingsController.recordingById(recordingId) ?? recording;
+      final knownRemovableStatus =
+          currentRecording.status == RecordingStatus.uploaded ||
+          currentRecording.isAnalysisFinished;
+      if (!knownRemovableStatus || _hasActiveAnalysis(currentRecording)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Die Aufnahme hat einen laufenden oder wartenden Analyseauftrag '
+              'und kann gerade nicht gelöscht werden.',
+            ),
+          ),
+        );
+        return;
+      }
+
+      // Eine Mutation entwertet auch Polls, bevor der folgende GET beginnt.
+      _recordingsController.invalidateLoads();
+      requestSent = true;
+      await widget.api.deleteRecording(recordingId);
+      if (!mounted) return;
+
+      _recordingsController.markDeleted(recordingId);
+      _pendingAnalysisIds.remove(recordingId);
+      _pendingAttemptIds.remove(recordingId);
+      _reanalysesAwaitingProcessing.remove(recordingId);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Aufnahme gelöscht.')));
+    } on ApiTimeoutException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
+    } on RecordingDeleteException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
     } catch (_) {
-      // Der FutureBuilder zeigt den Fehler desselben Futures an.
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Der Löschvorgang konnte nicht bestätigt werden. '
+            'Die Liste wird aktualisiert.',
+          ),
+        ),
+      );
     } finally {
       if (mounted) {
         setState(() {
-          _isRetryingRecordings = false;
+          _deletingRecordingIds.remove(recordingId);
         });
+        if (requestSent) {
+          // Immer neu lesen, auch nach einem unklaren Transportfehler.
+          // Nie aus dem beim Klicken sichtbaren alten Snapshot filtern.
+          unawaited(_loadRecordings());
+        }
       }
     }
   }
 
+  bool _isResultRequestCurrent(String recordingId, int actionVersion) =>
+      !_deletingRecordingIds.contains(recordingId) &&
+      !_recordingsController.isDeleted(recordingId) &&
+      (_recordingActionVersions[recordingId] ?? 0) == actionVersion;
+
+  Future<void> _retryLoadRecordings() async {
+    await _loadRecordings(retry: true);
+  }
+
   Future<void> _uploadRecording() async {
-    final picker = widget.pickAudioFile;
+    final outcome = await _recordingsController.upload(
+      pickAudioFile: widget.pickAudioFile,
+    );
+    if (!mounted || outcome == null) return;
 
-    if (picker == null || _isUploading) return;
-
-    setState(() {
-      _isUploading = true;
-    });
-
-    try {
-      // 1. Datei auswählen
-      final selectedFile = await picker();
-
-      // Nutzer hat die Auswahl abgebrochen
-      if (selectedFile == null) return;
-
-      // 2. Datei an das Backend senden
-      final uploadedRecording = await widget.api.uploadRecording(
-        filename: selectedFile.filename,
-        bytes: selectedFile.bytes,
+    final analysis = outcome.analysisToObserve;
+    if (analysis != null) {
+      // Das Backend hat den Auftrag schon angenommen: nur beobachten.
+      _startAnalysisPolling(
+        analysis.recordingId,
+        analysisAttemptId: analysis.analysisAttemptId,
       );
+    }
 
-      if (!mounted) return;
-
-      final analysisStatus = uploadedRecording.analysisStatus;
-      final recordingId = uploadedRecording.id;
-      final analysisAttemptId = uploadedRecording.analysisAttemptId;
-
-      if (analysisStatus == UploadAnalysisStatus.queued &&
-          analysisAttemptId != null &&
-          analysisAttemptId.isNotEmpty) {
-        // Das Backend hat die Analyse bereits eingereiht.
-        // Flutter beobachtet nur den Abschluss dieses Auftrags.
-        _startAnalysisPolling(
-          recordingId,
-          analysisAttemptId: analysisAttemptId,
-        );
-      }
-
-      // 3. Aufnahmenliste aktualisieren
-      setState(() {
-        _recordingsFuture = _loadRecordings();
-      });
-
-      if (analysisStatus == UploadAnalysisStatus.notQueued) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Aufnahme gespeichert. Die Analyse konnte nicht '
-              'eingereiht werden. Bitte später erneut starten.',
-            ),
-          ),
-        );
-      }
-    } catch (error) {
-      if (!mounted) return;
-
-      final String message;
-
-      if (error is ApiTimeoutException) {
-        message = error.message;
-        // Der Upload könnte trotz fehlender Antwort gespeichert worden sein.
-        // Nur lesen; niemals automatisch noch einmal hochladen.
-        setState(() {
-          _recordingsFuture = _loadRecordings();
-        });
-      } else if (error is RecordingTooLargeException) {
-        message = 'Die Datei ist zu groß (maximal 50 MiB).';
-      } else {
-        message = 'Upload fehlgeschlagen.';
-      }
-
+    if (outcome.shouldReload) {
+      unawaited(_loadRecordings());
+    }
+    final message = outcome.message;
+    if (message != null) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isUploading = false;
-        });
-      }
     }
   }
 
@@ -212,90 +283,58 @@ class _RecordingsViewState extends State<RecordingsView> {
     String recordingId, {
     bool reanalyze = false,
   }) async {
-    final analysisApi = widget.analysisApi;
-
-    // Auch zwei Aufrufe vor dem nächsten Widget-Neuaufbau abfangen.
+    // Beobachtung und Löschdialog bleiben vorerst in dieser View.
+    // Auch gespeicherte Callbacks müssen diese längerfristigen Sperren prüfen.
     if (!mounted ||
-        analysisApi == null ||
-        _startingAnalysisIds.contains(recordingId) ||
-        _pendingAnalysisIds.contains(recordingId)) {
+        _pendingAnalysisIds.contains(recordingId) ||
+        _deletingRecordingIds.contains(recordingId) ||
+        _recordingsController.isDeleted(recordingId)) {
       return;
     }
 
-    setState(() {
-      _startingAnalysisIds.add(recordingId);
-    });
-
-    try {
-      // Analyseauftrag per HTTP starten
-      final analysisAttemptId = await analysisApi.startAnalysis(
-        recordingId,
-        reanalyze: reanalyze,
-      );
-
-      if (!mounted) return;
-
-      // Bei Erstanalysen können wir zuverlässig
-      // auf den neuen Status done/failed warten.
-      //
-      // Bei Reanalysen könnte der alte Status done
-      // das Polling vorzeitig beenden.
-      _startAnalysisPolling(
-        recordingId,
-        reanalyze: reanalyze,
-        analysisAttemptId: analysisAttemptId,
-      );
-
-      // Erfolgreiche Annahme des Auftrags anzeigen
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Analyse eingereiht')));
-    } on ApiTimeoutException catch (error) {
-      if (!mounted) return;
-
-      // Annahme unklar: Serverzustand lesen, keinen weiteren POST senden.
-      setState(() {
-        _recordingsFuture = _loadRecordings();
-      });
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error.message)));
-    } on AnalysisApiException catch (error) {
-      if (!mounted) return;
-
-      // Fehlermeldung des Backends anzeigen
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error.message)));
-    } catch (error) {
-      if (!mounted) return;
-
-      // Beispielsweise ein Verbindungsfehler
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Verbindung zum Backend fehlgeschlagen')),
-      );
-    } finally {
-      if (mounted) {
-        setState(() {
-          // Ein angenommener Auftrag bleibt separat im Polling vermerkt.
-          _startingAnalysisIds.remove(recordingId);
-        });
-      }
+    final outcome = await _recordingsController.startAnalysis(
+      recordingId,
+      reanalyze: reanalyze,
+    );
+    if (!mounted ||
+        outcome == null ||
+        _recordingsController.isDeleted(recordingId)) {
+      return;
     }
+
+    final analysis = outcome.analysisToObserve;
+    if (analysis != null) {
+      _startAnalysisPolling(
+        analysis.recordingId,
+        reanalyze: analysis.reanalyze,
+        analysisAttemptId: analysis.analysisAttemptId,
+      );
+    }
+    if (outcome.shouldReload) {
+      unawaited(_loadRecordings());
+    }
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(outcome.message)));
   }
 
   Future<void> _showDetections(String recordingId) async {
     final analysisApi = widget.analysisApi;
 
-    if (analysisApi == null) {
+    if (analysisApi == null ||
+        _deletingRecordingIds.contains(recordingId) ||
+        _recordingsController.isDeleted(recordingId)) {
       return;
     }
+    final actionVersion = _recordingActionVersions[recordingId] ?? 0;
 
     try {
       // 1. Ergebnisse vom Backend abrufen
       final results = await analysisApi.getDetections(recordingId);
 
-      if (!mounted) return;
+      if (!mounted || !_isResultRequestCurrent(recordingId, actionVersion)) {
+        return;
+      }
 
       // 2. Den Ergebniszustand unabhängig von der Trefferzahl auswerten.
       final resultsState = switch (results['results_state']) {
@@ -319,19 +358,25 @@ class _RecordingsViewState extends State<RecordingsView> {
         ),
       );
     } on ApiTimeoutException catch (error) {
-      if (!mounted) return;
+      if (!mounted || !_isResultRequestCurrent(recordingId, actionVersion)) {
+        return;
+      }
 
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(error.message)));
     } on AnalysisApiException catch (error) {
-      if (!mounted) return;
+      if (!mounted || !_isResultRequestCurrent(recordingId, actionVersion)) {
+        return;
+      }
 
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(error.message)));
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || !_isResultRequestCurrent(recordingId, actionVersion)) {
+        return;
+      }
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -346,6 +391,7 @@ class _RecordingsViewState extends State<RecordingsView> {
     bool reanalyze = false,
     String? analysisAttemptId,
   }) {
+    if (_recordingsController.isDeleted(recordingId)) return;
     _pendingAnalysisIds.add(recordingId);
 
     // Die Kennung des neu gestarteten Auftrags merken.
@@ -377,20 +423,31 @@ class _RecordingsViewState extends State<RecordingsView> {
 
     _isPolling = true;
 
-    // _loadRecordings vergibt die Version synchron vor seinem ersten await.
-    // Deshalb gehört diese unmittelbar danach gelesene Version zu diesem GET.
-    final loadFuture = _loadRecordings();
-    final loadVersion = _recordingsLoadVersion;
-
     try {
-      // 1. Aktuelle Aufnahmen direkt vom Backend abrufen
-      final recordings = await loadFuture;
+      final result = await _loadRecordings(background: true);
+      if (!mounted ||
+          result == null ||
+          !_recordingsController.isCurrent(result)) {
+        return;
+      }
 
-      if (!mounted || loadVersion != _recordingsLoadVersion) return;
-
-      // 2. FutureBuilder mit den neuen Daten aktualisieren
+      final error = result.error;
+      if (error != null) {
+        if (error is ApiTimeoutException) {
+          // Die letzte erfolgreiche Liste bleibt sichtbar. Keine Snackbarflut.
+          setState(() {
+            _pollingErrorMessage =
+                'Analysestatus konnte wegen einer Zeitüberschreitung nicht '
+                'aktualisiert werden. Die angezeigten Daten können veraltet sein. '
+                'Neuer Versuch erfolgt automatisch.';
+          });
+        } else {
+          debugPrint('Analysestatus konnte nicht aktualisiert werden: $error');
+        }
+        return;
+      }
+      final recordings = result.recordings!;
       setState(() {
-        _recordingsFuture = Future.value(recordings);
         _pollingErrorMessage = null;
       });
 
@@ -451,25 +508,6 @@ class _RecordingsViewState extends State<RecordingsView> {
         _analysisPollingTimer?.cancel();
         _analysisPollingTimer = null;
       }
-    } on ApiTimeoutException {
-      if (!mounted || loadVersion != _recordingsLoadVersion) return;
-
-      // Die letzte erfolgreiche Liste bleibt sichtbar. Keine Snackbarflut.
-      setState(() {
-        _pollingErrorMessage =
-            'Analysestatus konnte wegen einer Zeitüberschreitung nicht '
-            'aktualisiert werden. Die angezeigten Daten können veraltet sein. '
-            'Neuer Versuch erfolgt automatisch.';
-      });
-    } catch (error) {
-      if (!mounted || loadVersion != _recordingsLoadVersion) return;
-
-      // Ein vorübergehender Netzwerkfehler
-      // soll das Polling nicht beenden.
-      debugPrint(
-        'Analysestatus konnte nicht aktualisiert werden: '
-        '$error',
-      );
     } finally {
       _isPolling = false;
     }
@@ -494,7 +532,9 @@ class _RecordingsViewState extends State<RecordingsView> {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final uploadButton = FloatingActionButton.extended(
-                onPressed: _isUploading || widget.pickAudioFile == null
+                onPressed:
+                    _recordingsController.isUploading ||
+                        widget.pickAudioFile == null
                     ? null
                     : _uploadRecording,
                 elevation: 0,
@@ -509,7 +549,9 @@ class _RecordingsViewState extends State<RecordingsView> {
                         : 0,
                   ),
                   child: Text(
-                    _isUploading ? 'Wird hochgeladen...' : 'Aufnahme hochladen',
+                    _recordingsController.isUploading
+                        ? 'Wird hochgeladen...'
+                        : 'Aufnahme hochladen',
                   ),
                 ),
               );
@@ -538,89 +580,89 @@ class _RecordingsViewState extends State<RecordingsView> {
   }
 
   Widget _buildRecordings() {
-    return FutureBuilder<List<Recording>>(
-      future: _recordingsFuture,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
-        }
+    final status = _recordingsController.status;
+    if (status == RecordingsLoadStatus.idle ||
+        status == RecordingsLoadStatus.loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
 
-        if (snapshot.hasError) {
-          final error = snapshot.error;
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    error is ApiTimeoutException
-                        ? error.message
-                        : 'Aufnahmen konnten nicht geladen werden.',
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 16),
-                  OutlinedButton(
-                    onPressed: _isRetryingRecordings
-                        ? null
-                        : _retryLoadRecordings,
-                    child: const Text('Erneut versuchen'),
-                  ),
-                ],
+    if (status == RecordingsLoadStatus.failed) {
+      final error = _recordingsController.error;
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                error is ApiTimeoutException
+                    ? error.message
+                    : 'Aufnahmen konnten nicht geladen werden.',
+                textAlign: TextAlign.center,
               ),
-            ),
-          );
-        }
-
-        final recordings = snapshot.data ?? [];
-
-        if (recordings.isEmpty) {
-          return const Center(child: Text('Noch keine Aufnahmen vorhanden.'));
-        }
-
-        return Column(
-          children: [
-            if (_pollingErrorMessage != null)
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(_pollingErrorMessage!),
+              const SizedBox(height: 16),
+              OutlinedButton(
+                onPressed: _retryLoadRecordings,
+                child: const Text('Erneut versuchen'),
               ),
-            Expanded(
-              child: ListView.builder(
-                itemCount: recordings.length,
-                itemBuilder: (context, index) {
-                  final recording = recordings[index];
-                  final recordingId = recording.id;
-                  final isStartingAnalysis = _startingAnalysisIds.contains(
-                    recordingId,
-                  );
-                  final isAnalysisPending = _pendingAnalysisIds.contains(
-                    recordingId,
-                  );
-                  final canStartAnalysis =
-                      widget.analysisApi != null &&
-                      !isStartingAnalysis &&
-                      !isAnalysisPending;
-                  return RecordingListItem(
-                    recording: recording,
-                    isStartingAnalysis: isStartingAnalysis,
-                    isAnalysisPending: isAnalysisPending,
-                    onStartAnalysis: canStartAnalysis
-                        ? () => _startAnalysis(recordingId)
-                        : null,
-                    onReanalyze: canStartAnalysis
-                        ? () => _startAnalysis(recordingId, reanalyze: true)
-                        : null,
-                    onShowResults: widget.analysisApi == null
-                        ? null
-                        : () => _showDetections(recordingId),
-                  );
-                },
-              ),
-            ),
-          ],
-        );
-      },
+            ],
+          ),
+        ),
+      );
+    }
+
+    final recordings = _recordingsController.recordings;
+
+    if (recordings.isEmpty) {
+      return const Center(child: Text('Noch keine Aufnahmen vorhanden.'));
+    }
+
+    return Column(
+      children: [
+        if (_pollingErrorMessage != null)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(_pollingErrorMessage!),
+          ),
+        Expanded(
+          child: ListView.builder(
+            itemCount: recordings.length,
+            itemBuilder: (context, index) {
+              final recording = recordings[index];
+              final recordingId = recording.id;
+              final isStartingAnalysis = _recordingsController
+                  .isStartingAnalysis(recordingId);
+              final isAnalysisPending = _pendingAnalysisIds.contains(
+                recordingId,
+              );
+              final isDeleting = _deletingRecordingIds.contains(recordingId);
+              final canStartAnalysis =
+                  widget.analysisApi != null &&
+                  !isStartingAnalysis &&
+                  !isAnalysisPending &&
+                  !isDeleting;
+              return RecordingListItem(
+                recording: recording,
+                isStartingAnalysis: isStartingAnalysis,
+                isAnalysisPending: isAnalysisPending,
+                isDeleting: isDeleting,
+                onDelete: _canDeleteRecording(recording)
+                    ? () => _deleteRecording(recording)
+                    : null,
+                onStartAnalysis: canStartAnalysis
+                    ? () => _startAnalysis(recordingId)
+                    : null,
+                onReanalyze: canStartAnalysis
+                    ? () => _startAnalysis(recordingId, reanalyze: true)
+                    : null,
+                onShowResults: widget.analysisApi == null || isDeleting
+                    ? null
+                    : () => _showDetections(recordingId),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

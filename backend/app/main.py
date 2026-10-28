@@ -2,7 +2,7 @@
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import FastAPI, File, HTTPException, UploadFile, Request, status
+from fastapi import FastAPI, File, HTTPException, UploadFile, Request, Response, status
 from pydantic import BaseModel
 from contextlib import asynccontextmanager
 
@@ -38,6 +38,13 @@ from app.repositories.analysis_job_repository import (
     recover_analysis_jobs,
 )
 from app.services.backend_lock import backend_instance_lock
+from app.services.recording_deletion_service import (
+    delete_recording,
+    recover_recording_deletions,
+    RecordingNotFoundError,
+    RecordingDeletionConflict,
+    RecordingDeletionError,
+)
 
 from app.services.birdnet_model_provider import BirdNETModelProvider
 from app.services.birdnet_service import BirdNETService
@@ -109,6 +116,7 @@ async def lifespan(app: FastAPI):
     """Bereitet gespeicherte Aufträge vor und verwaltet den Worker."""
     with backend_instance_lock(DB_PATH):
         initialize_database(DB_PATH)
+        recover_recording_deletions(DB_PATH, UPLOAD_DIR)
         queued_jobs = recover_analysis_jobs(DB_PATH)
         analysis_queue = create_analysis_queue()
         try:
@@ -254,6 +262,22 @@ def upload_recording(request: Request, file: UploadFile = File(...)):
         })
 
     return response_data
+
+
+@app.delete("/recordings/{recording_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_recording(recording_id: str) -> Response:
+    try:
+        delete_recording(DB_PATH, UPLOAD_DIR, recording_id)
+    except RecordingNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Aufnahme nicht gefunden") from exc
+    except RecordingDeletionConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RecordingDeletionError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Aufnahme konnte nicht gelöscht werden. Bitte später erneut versuchen.",
+        ) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @app.get("/recordings/{recording_id}")
