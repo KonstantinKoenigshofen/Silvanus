@@ -7,6 +7,7 @@ import '../services/api_request.dart';
 import '../services/audio_file_picker.dart';
 import '../widgets/analysis_results_dialog.dart';
 import '../widgets/recording_list_item.dart';
+import '../widgets/recordings_table_layout.dart';
 import 'package:frontend/services/analysis_api.dart';
 
 // Bestehende Imports über View/Screen bleiben für den Picker-Typ gültig.
@@ -113,7 +114,7 @@ class _RecordingsViewState extends State<RecordingsView> {
     if (!mounted || outcome == null) return;
 
     if (outcome.shouldReload) {
-      unawaited(_recordingsController.load());
+      unawaited(_refreshAfterUpload());
     }
     final message = outcome.message;
     if (message != null) {
@@ -121,6 +122,38 @@ class _RecordingsViewState extends State<RecordingsView> {
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
     }
+  }
+
+  /// Aktualisiert einen bereits geladenen Bestand ohne ihn auszublenden.
+  Future<void> _refreshAfterUpload() async {
+    if (!mounted) return;
+    final background =
+        _recordingsController.status == RecordingsLoadStatus.ready;
+    final result = await _recordingsController.load(background: background);
+    if (!mounted ||
+        !background ||
+        result == null ||
+        !_recordingsController.isCurrent(result)) {
+      return;
+    }
+
+    final error = result.error;
+    if (error == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        persist: false,
+        content: Text(
+          error is ApiTimeoutException
+              ? error.message
+              : 'Aufnahmen konnten nicht aktualisiert werden. '
+                    'Die angezeigten Daten können veraltet sein.',
+        ),
+        action: SnackBarAction(
+          label: 'Erneut versuchen',
+          onPressed: () => unawaited(_refreshAfterUpload()),
+        ),
+      ),
+    );
   }
 
   Future<void> _startAnalysis(
@@ -185,7 +218,7 @@ class _RecordingsViewState extends State<RecordingsView> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text('Datenbestand', style: Theme.of(context).textTheme.headlineSmall),
+        Text('Datenbestand', style: Theme.of(context).textTheme.headlineMedium),
         const SizedBox(height: 6),
         const Text('Audioaufnahmen hochladen und Analyseergebnisse ansehen.'),
       ],
@@ -194,7 +227,7 @@ class _RecordingsViewState extends State<RecordingsView> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
           child: LayoutBuilder(
             builder: (context, constraints) {
               final uploadButton = FloatingActionButton.extended(
@@ -205,7 +238,7 @@ class _RecordingsViewState extends State<RecordingsView> {
                     : _uploadRecording,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 icon: const Icon(Icons.upload_file),
                 label: ConstrainedBox(
@@ -240,7 +273,12 @@ class _RecordingsViewState extends State<RecordingsView> {
             },
           ),
         ),
-        Expanded(child: _buildRecordings()),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            child: _buildRecordings(),
+          ),
+        ),
       ],
     );
   }
@@ -280,56 +318,136 @@ class _RecordingsViewState extends State<RecordingsView> {
     final recordings = _recordingsController.recordings;
     final pollingErrorMessage = _recordingsController.pollingErrorMessage;
 
-    if (recordings.isEmpty) {
-      return const Center(child: Text('Noch keine Aufnahmen vorhanden.'));
-    }
-
-    return Column(
-      children: [
-        if (pollingErrorMessage != null)
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Text(pollingErrorMessage),
-          ),
-        Expanded(
-          child: ListView.builder(
-            itemCount: recordings.length,
-            itemBuilder: (context, index) {
-              final recording = recordings[index];
-              final recordingId = recording.id;
-              final isStartingAnalysis = _recordingsController
-                  .isStartingAnalysis(recordingId);
-              final isAnalysisPending = _recordingsController.isAnalysisPending(
-                recordingId,
-              );
-              final isDeleting = _recordingsController.isDeleting(recordingId);
-              final canStartAnalysis =
-                  widget.analysisApi != null &&
-                  !isStartingAnalysis &&
-                  !isAnalysisPending &&
-                  !isDeleting;
-              return RecordingListItem(
-                recording: recording,
-                isStartingAnalysis: isStartingAnalysis,
-                isAnalysisPending: isAnalysisPending,
-                isDeleting: isDeleting,
-                onDelete: _recordingsController.canDeleteRecording(recording)
-                    ? () => _deleteRecording(recording)
-                    : null,
-                onStartAnalysis: canStartAnalysis
-                    ? () => _startAnalysis(recordingId)
-                    : null,
-                onReanalyze: canStartAnalysis
-                    ? () => _startAnalysis(recordingId, reanalyze: true)
-                    : null,
-                onShowResults: widget.analysisApi == null || isDeleting
-                    ? null
-                    : () => _showDetections(recordingId),
-              );
-            },
-          ),
-        ),
-      ],
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final desktop = RecordingTableLayout.useColumns(
+            context,
+            constraints.maxWidth,
+          );
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 18,
+                ),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 6,
+                    children: [
+                      Text(
+                        'Audioaufnahmen',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        '${recordings.length} ${recordings.length == 1 ? 'Aufnahme' : 'Aufnahmen'}',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (desktop) const RecordingTableHeader(),
+              const Divider(height: 1),
+              if (pollingErrorMessage != null)
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(pollingErrorMessage),
+                ),
+              Expanded(
+                child: recordings.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.audio_file_outlined,
+                                size: 32,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                              const SizedBox(height: 12),
+                              const Text('Noch keine Aufnahmen vorhanden.'),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Lade eine WAV-Datei hoch, um die Analyse zu starten.',
+                                textAlign: TextAlign.center,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: recordings.length,
+                        separatorBuilder: (context, index) =>
+                            const Divider(height: 1, indent: 20, endIndent: 20),
+                        itemBuilder: (context, index) {
+                          final recording = recordings[index];
+                          final recordingId = recording.id;
+                          final isStartingAnalysis = _recordingsController
+                              .isStartingAnalysis(recordingId);
+                          final isAnalysisPending = _recordingsController
+                              .isAnalysisPending(recordingId);
+                          final isDeleting = _recordingsController.isDeleting(
+                            recordingId,
+                          );
+                          final canStartAnalysis =
+                              widget.analysisApi != null &&
+                              !isStartingAnalysis &&
+                              !isAnalysisPending &&
+                              !isDeleting;
+                          return RecordingListItem(
+                            recording: recording,
+                            isStartingAnalysis: isStartingAnalysis,
+                            isAnalysisPending: isAnalysisPending,
+                            isDeleting: isDeleting,
+                            onDelete:
+                                _recordingsController.canDeleteRecording(
+                                  recording,
+                                )
+                                ? () => _deleteRecording(recording)
+                                : null,
+                            onStartAnalysis: canStartAnalysis
+                                ? () => _startAnalysis(recordingId)
+                                : null,
+                            onReanalyze: canStartAnalysis
+                                ? () => _startAnalysis(
+                                    recordingId,
+                                    reanalyze: true,
+                                  )
+                                : null,
+                            onShowResults:
+                                widget.analysisApi == null || isDeleting
+                                ? null
+                                : () => _showDetections(recordingId),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

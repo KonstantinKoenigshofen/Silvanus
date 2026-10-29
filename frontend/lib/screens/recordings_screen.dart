@@ -50,7 +50,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
     );
     final chatButton = _navigationButton(
       section: _AppSection.analysisChat,
-      label: 'Analyse-Chat',
+      label: 'Chat',
       icon: Icons.chat_bubble_outline,
       compact: compact,
     );

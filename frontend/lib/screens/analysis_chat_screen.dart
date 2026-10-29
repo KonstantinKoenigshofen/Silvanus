@@ -19,7 +19,7 @@ class AnalysisChatScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Analyse-Chat',
+                'Chat',
                 style: textTheme.headlineMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
@@ -59,7 +59,7 @@ class AnalysisChatScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 24),
                     Text(
-                      'Der Analyse-Chat ist noch nicht verfügbar.',
+                      'Der Chat ist noch nicht verfügbar.',
                       textAlign: TextAlign.center,
                       style: textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w600,

@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../models/recording.dart';
+import 'recordings_table_layout.dart';
 
-/// Stellt eine Aufnahme dar. HTTP-Aufrufe und Timer gehören in die Datenansicht.
+/// Stellt Dateimetadaten und Aktionen dar; die Abläufe liegen im Controller.
 class RecordingListItem extends StatelessWidget {
   final Recording recording;
   final bool isStartingAnalysis;
@@ -25,21 +26,224 @@ class RecordingListItem extends StatelessWidget {
     this.onShowResults,
   });
 
-  @override
-  Widget build(BuildContext context) {
+  String get _uploadedAtText {
+    final date = recording.uploadedAt?.toLocal();
+    if (date == null) return 'Zeitpunkt unbekannt';
+    String twoDigits(int value) => value.toString().padLeft(2, '0');
+    return '${twoDigits(date.day)}.${twoDigits(date.month)}.'
+        '${date.year.toString().padLeft(4, '0')} · '
+        '${twoDigits(date.hour)}:${twoDigits(date.minute)}';
+  }
+
+  ({String label, IconData icon, _StatusTone tone}) get _status {
+    if (isStartingAnalysis) {
+      return (
+        label: 'Analyse wird angefordert',
+        icon: Icons.hourglass_top,
+        tone: _StatusTone.active,
+      );
+    }
+    if (recording.status == RecordingStatus.processing) {
+      return (
+        label: 'In Analyse',
+        icon: Icons.graphic_eq,
+        tone: _StatusTone.active,
+      );
+    }
+    if (recording.status == RecordingStatus.queued ||
+        (isAnalysisPending && recording.status == RecordingStatus.uploaded)) {
+      return (
+        label: 'Eingereiht',
+        icon: Icons.schedule_outlined,
+        tone: _StatusTone.active,
+      );
+    }
+    if (isAnalysisPending) {
+      return (
+        label: 'Analyse angefordert',
+        icon: Icons.hourglass_empty,
+        tone: _StatusTone.active,
+      );
+    }
+    return switch (recording.status) {
+      RecordingStatus.uploaded => (
+        label: 'Hochgeladen',
+        icon: Icons.upload_file_outlined,
+        tone: _StatusTone.neutral,
+      ),
+      RecordingStatus.done => (
+        label: 'Abgeschlossen',
+        icon: Icons.check_circle_outline,
+        tone: _StatusTone.complete,
+      ),
+      RecordingStatus.failed => (
+        label: 'Fehlgeschlagen',
+        icon: Icons.error_outline,
+        tone: _StatusTone.failed,
+      ),
+      _ => (
+        label: 'Unbekannter Status',
+        icon: Icons.help_outline,
+        tone: _StatusTone.neutral,
+      ),
+    };
+  }
+
+  Widget _buildFilename(BuildContext context, {required bool columns}) {
+    final colors = Theme.of(context).colorScheme;
+    final filename = recording.filename ?? 'Unbekannt';
+    return Tooltip(
+      message: filename,
+      child: Row(
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: colors.primaryContainer.withAlpha(110),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Icon(
+                Icons.audio_file_outlined,
+                size: 18,
+                color: colors.primary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              filename,
+              maxLines: columns ? 1 : 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                height: 1.25,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildType(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Align(
+      alignment: Alignment.centerLeft,
+      widthFactor: 1,
+      heightFactor: 1,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHighest.withAlpha(90),
+          border: Border.all(color: colors.outlineVariant),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Text(
+            'WAV',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: colors.onSurfaceVariant,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: .6,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatus(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final status = _status;
+    final (background, foreground) = switch (status.tone) {
+      _StatusTone.active => (
+        colors.secondaryContainer,
+        colors.onSecondaryContainer,
+      ),
+      _StatusTone.complete => (
+        colors.primaryContainer,
+        colors.onPrimaryContainer,
+      ),
+      _StatusTone.failed => (colors.errorContainer, colors.onErrorContainer),
+      _StatusTone.neutral => (
+        colors.surfaceContainerHighest.withAlpha(110),
+        colors.onSurfaceVariant,
+      ),
+    };
+    Widget badge = Align(
+      alignment: Alignment.centerLeft,
+      widthFactor: 1,
+      heightFactor: 1,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(7),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(status.icon, size: 12, color: foreground),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  status.label,
+                  softWrap: true,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    height: 1.2,
+                    color: foreground,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final rawStatus = recording.rawStatus;
+    if (recording.status == RecordingStatus.unknown && rawStatus != null) {
+      badge = Tooltip(message: 'Backendstatus: $rawStatus', child: badge);
+    }
+    return badge;
+  }
+
+  Widget _buildUploadTime(BuildContext context) => Text(
+    _uploadedAtText,
+    softWrap: true,
+    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+      fontSize: 12,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    ),
+  );
+
+  List<Widget> _buildActions(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final status = recording.status;
     final isQueued =
         status == RecordingStatus.queued ||
         (status == RecordingStatus.uploaded && isAnalysisPending);
-    final statusLabel = isQueued
-        ? 'Eingereiht'
-        : status == RecordingStatus.uploaded
-        ? 'Hochgeladen'
-        : recording.rawStatus ?? 'Unbekannter Status';
-    final actions = <Widget>[
+    final style = OutlinedButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      minimumSize: const Size(0, 36),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    );
+    return [
       if (status == RecordingStatus.uploaded && !isQueued)
         OutlinedButton(
           onPressed: isDeleting ? null : onStartAnalysis,
+          style: style,
           child: Text(
             isStartingAnalysis ? 'Wird angefordert...' : 'Analyse starten',
           ),
@@ -47,10 +251,12 @@ class RecordingListItem extends StatelessWidget {
       if (recording.isAnalysisFinished) ...[
         OutlinedButton(
           onPressed: isDeleting ? null : onShowResults,
+          style: style,
           child: const Text('Ergebnisse anzeigen'),
         ),
         OutlinedButton(
           onPressed: isDeleting ? null : onReanalyze,
+          style: style,
           child: Text(
             isStartingAnalysis ? 'Wird angefordert...' : 'Erneut analysieren',
           ),
@@ -58,50 +264,60 @@ class RecordingListItem extends StatelessWidget {
       ],
       OutlinedButton(
         onPressed: isDeleting ? null : onDelete,
-        style: OutlinedButton.styleFrom(
-          foregroundColor: Theme.of(context).colorScheme.error,
+        style: style.merge(
+          OutlinedButton.styleFrom(foregroundColor: colors.error),
         ),
         child: Text(isDeleting ? 'Wird gelöscht...' : 'Löschen'),
       ),
     ];
+  }
 
+  @override
+  Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact = constraints.maxWidth < 1000;
+        final columns = RecordingTableLayout.useColumns(
+          context,
+          constraints.maxWidth,
+        );
+        final actions = Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: _buildActions(context),
+        );
         return ListTile(
           contentPadding: const EdgeInsets.symmetric(
-            horizontal: 24,
-            vertical: 8,
+            horizontal: RecordingTableLayout.horizontalPadding,
+            vertical: 12,
           ),
-          leading: const Icon(Icons.audiotrack),
-          title: Text(recording.filename ?? 'Unbekannt'),
-          subtitle: compact
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(statusLabel),
-                    if (actions.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: actions,
-                        ),
-                      ),
-                  ],
+          minTileHeight: 0,
+          minVerticalPadding: 0,
+          title: columns
+              ? RecordingColumns(
+                  file: _buildFilename(context, columns: true),
+                  type: _buildType(context),
+                  uploaded: _buildUploadTime(context),
+                  status: _buildStatus(context),
+                  actions: actions,
                 )
-              : Text(statusLabel),
-          trailing: compact || actions.isEmpty
-              ? null
-              : Row(
+              : Column(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (var index = 0; index < actions.length; index++) ...[
-                      if (index > 0) const SizedBox(width: 8),
-                      actions[index],
-                    ],
+                    _buildFilename(context, columns: false),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        _buildType(context),
+                        _buildUploadTime(context),
+                        _buildStatus(context),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    actions,
                   ],
                 ),
         );
@@ -109,3 +325,5 @@ class RecordingListItem extends StatelessWidget {
     );
   }
 }
+
+enum _StatusTone { active, complete, failed, neutral }

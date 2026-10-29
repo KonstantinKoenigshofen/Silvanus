@@ -162,7 +162,7 @@ void main() {
         await _withScreen(tester, client, () async {
           expect(find.text('forest.wav'), findsOneWidget);
           expect(
-            find.text(initialStatus == 'queued' ? 'Eingereiht' : 'processing'),
+            find.text(initialStatus == 'queued' ? 'Eingereiht' : 'In Analyse'),
             findsOneWidget,
           );
           await _selectSection(tester, 'Analyse-Chat');
@@ -180,7 +180,7 @@ void main() {
 
           await _selectSection(tester, 'Datenbestand');
           expect(find.text('forest.wav'), findsOneWidget);
-          expect(find.text('done'), findsOneWidget);
+          expect(find.text('Abgeschlossen'), findsOneWidget);
           expect(find.text('Ergebnisse anzeigen'), findsOneWidget);
           expect(find.text('Erneut analysieren'), findsOneWidget);
           expect(listRequests, 3);

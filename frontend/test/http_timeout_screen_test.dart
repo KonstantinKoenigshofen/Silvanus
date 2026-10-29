@@ -256,7 +256,7 @@ void main() {
         expect(find.text('Ergebnisse anzeigen'), findsOneWidget);
         stalled.complete(_json(_recordings('processing')));
         await _flush(tester);
-        expect(find.text('processing'), findsNothing);
+        expect(find.text('In Analyse'), findsNothing);
         expect(find.text('Ergebnisse anzeigen'), findsOneWidget);
         await _advance(tester, 6);
         expect(gets, 3);

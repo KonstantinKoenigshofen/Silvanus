@@ -261,7 +261,7 @@ void main() {
         await _settle(tester);
         expect(gets, 2);
         expect(find.text('Eingereiht'), findsOneWidget);
-        expect(find.text('processing'), findsOneWidget);
+        expect(find.text('In Analyse'), findsOneWidget);
         expect(_retry, findsNothing);
         await _advance(tester, 2);
         await _settle(tester);

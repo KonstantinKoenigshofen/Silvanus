@@ -10,6 +10,10 @@ import 'package:frontend/screens/recordings_screen.dart';
 import 'package:frontend/services/analysis_api.dart';
 import 'package:frontend/services/recordings_api.dart';
 
+const _refreshError =
+    'Aufnahmen konnten nicht aktualisiert werden. '
+    'Die angezeigten Daten können veraltet sein.';
+
 http.Response _json(Object body, [int status = 200]) => http.Response(
   jsonEncode(body),
   status,
@@ -249,27 +253,44 @@ void main() {
     final reload = Completer<http.Response>();
     final backend = _Backend(reload: reload);
     await _withOverlappingLoads(tester, backend, () async {
-      // Erst nach dem Neuaufbau hat der FutureBuilder den Abruf abonniert.
       reload.complete(_json({}, 503));
       await _settle(tester);
+      expect(find.text('a.wav'), findsOneWidget);
+      expect(find.text('Eingereiht'), findsOneWidget);
+      expect(find.text('b.wav'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text(_refreshError), findsOneWidget);
       expect(
-        find.text('Aufnahmen konnten nicht geladen werden.'),
+        find.widgetWithText(SnackBarAction, 'Erneut versuchen'),
         findsOneWidget,
       );
+
       backend.olderPoll.complete(_json([_recording('a', 'done')]));
       await _settle(tester);
+      // Der alte Erfolg darf weder den Bestand noch den aktuellen Fehler ändern.
+      expect(find.text('a.wav'), findsOneWidget);
+      expect(find.text('Eingereiht'), findsOneWidget);
+      expect(_button('a', 'Ergebnisse anzeigen'), findsNothing);
+      expect(find.text('b.wav'), findsNothing);
+      expect(find.text(_refreshError), findsOneWidget);
       expect(
-        find.text('Aufnahmen konnten nicht geladen werden.'),
+        find.widgetWithText(SnackBarAction, 'Erneut versuchen'),
         findsOneWidget,
       );
-      expect(find.text('Erneut versuchen'), findsOneWidget);
 
       await _advance(tester, 2);
       await _settle(tester);
       expect(backend.gets, 4);
       expect(find.text('b.wav'), findsOneWidget);
-      expect(find.text('Erneut versuchen'), findsNothing);
+      expect(find.text('Ergebnisse anzeigen'), findsNWidgets(2));
+      // Die Snackbar verschwindet nach ihrer normalen Anzeigedauer.
       await _advance(tester, 6);
+      await _settle(tester);
+      expect(find.text(_refreshError), findsNothing);
+      expect(
+        find.widgetWithText(SnackBarAction, 'Erneut versuchen'),
+        findsNothing,
+      );
       expect(backend.gets, 4);
       expect(backend.analysisPosts, 0);
     }, settleReload: false);
@@ -281,15 +302,23 @@ void main() {
     final reload = Completer<http.Response>();
     final backend = _Backend(reload: reload);
     await _withOverlappingLoads(tester, backend, () async {
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('a.wav'), findsOneWidget);
+      expect(find.text('Eingereiht'), findsOneWidget);
+      expect(find.text('b.wav'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
       backend.olderPoll.complete(_json([_recording('a', 'done')]));
       await _flush(tester);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      expect(find.text('a.wav'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('a.wav'), findsOneWidget);
+      expect(find.text('Eingereiht'), findsOneWidget);
+      expect(_button('a', 'Ergebnisse anzeigen'), findsNothing);
+      expect(find.text('b.wav'), findsNothing);
 
       reload.complete(_json(backend.freshRows()));
       await _settle(tester);
       expect(find.text('b.wav'), findsOneWidget);
+      expect(_button('a', 'Ergebnisse anzeigen'), findsOneWidget);
+      expect(_button('b', 'Ergebnisse anzeigen'), findsNothing);
       await _advance(tester, 2);
       await _settle(tester);
       expect(backend.gets, 4);

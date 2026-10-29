@@ -538,7 +538,7 @@ void main() {
         await _flush(tester);
         expect(find.text('target.wav'), findsNothing);
         expect(_action('worker', 'Ergebnisse anzeigen'), findsOneWidget);
-        expect(find.text('processing'), findsNothing);
+        expect(find.text('In Analyse'), findsNothing);
         expect(deletes, 1);
       }, pending: [oldPoll]);
     },
