@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../models/recording.dart';
+import '../models/analysis_results.dart';
 import '../services/recordings_api.dart';
 import '../services/analysis_api.dart';
 import '../services/api_request.dart';
@@ -38,7 +41,7 @@ class RecordingUploadOutcome {
   });
 }
 
-/// Ergebnis eines manuellen Startauftrags; die View übernimmt die Beobachtung.
+/// Bestätigter Startauftrag oder Rückmeldung für die Oberfläche.
 class AnalysisStartOutcome {
   final String message;
   final bool shouldReload;
@@ -52,7 +55,52 @@ class AnalysisStartOutcome {
   });
 }
 
-/// Besitzt Listen-, Upload- und Startzustand, aber keine Timer oder UI-Dialoge.
+/// Die Oberfläche stellt die Löschfrage und liefert die Benutzerentscheidung.
+typedef ConfirmRecordingDeletion = Future<bool?> Function(Recording recording);
+
+class RecordingDeleteOutcome {
+  final String message;
+  final bool shouldReload;
+
+  const RecordingDeleteOutcome._({
+    required this.message,
+    required this.shouldReload,
+  });
+}
+
+/// Ergebnisabruf mit interner Herkunfts- und Aktionskennung für die Oberfläche.
+class AnalysisResultsOutcome {
+  final Object _owner;
+  final String _recordingId;
+  final int _actionVersion;
+  final AnalysisResults? results;
+  final String? message;
+
+  const AnalysisResultsOutcome._({
+    required Object owner,
+    required String recordingId,
+    required int actionVersion,
+    this.results,
+    this.message,
+  }) : _owner = owner,
+       _recordingId = recordingId,
+       _actionVersion = actionVersion;
+}
+
+/// Ein ausdrücklich registrierter Versuch erhält eine eigene laufende Kennung.
+class _ObservedAnalysis {
+  final int version;
+  final String? analysisAttemptId;
+  final bool awaitingProcessing;
+
+  const _ObservedAnalysis({
+    required this.version,
+    this.analysisAttemptId,
+    this.awaitingProcessing = false,
+  });
+}
+
+/// Verwaltet Datenabläufe und Analysebeobachtung; UI-Dialoge bleiben in der View.
 class RecordingsController extends ChangeNotifier {
   final RecordingsApi _api;
   final AnalysisApi? _analysisApi;
@@ -64,6 +112,13 @@ class RecordingsController extends ChangeNotifier {
   bool _isUploading = false;
   final Set<String> _deletedIds = {};
   final Set<String> _startingAnalysisIds = {};
+  final Set<String> _deletingRecordingIds = {};
+  final Map<String, int> _resultActionVersions = {};
+  final Map<String, _ObservedAnalysis> _observedAnalyses = {};
+  int _observationVersion = 0;
+  Timer? _analysisPollingTimer;
+  bool _isPolling = false;
+  String? _pollingErrorMessage;
 
   RecordingsController({required RecordingsApi api, AnalysisApi? analysisApi})
     : _api = api,
@@ -72,8 +127,8 @@ class RecordingsController extends ChangeNotifier {
   bool isStartingAnalysis(String recordingId) =>
       _startingAnalysisIds.contains(recordingId);
 
-  /// Die Sperre betrifft die HTTP-Annahme. Einen angenommenen Versuch
-  /// beobachtet bis zur späteren Polling-Auslagerung weiterhin die View.
+  /// Vor Freigabe der HTTP-Sperre wird ein angenommener Versuch registriert.
+  /// Die längere Pending-Sperre endet erst mit dem beobachteten Abschluss.
   Future<AnalysisStartOutcome?> startAnalysis(
     String recordingId, {
     bool reanalyze = false,
@@ -82,7 +137,9 @@ class RecordingsController extends ChangeNotifier {
     if (_disposed ||
         analysisApi == null ||
         isDeleted(recordingId) ||
-        isStartingAnalysis(recordingId)) {
+        isStartingAnalysis(recordingId) ||
+        isAnalysisPending(recordingId) ||
+        isDeleting(recordingId)) {
       return null;
     }
 
@@ -96,6 +153,11 @@ class RecordingsController extends ChangeNotifier {
       if (_disposed || isDeleted(recordingId)) return null;
 
       // Ältere 202-Antworten ohne Kennung werden weiterhin beobachtet.
+      _observeAnalysis(
+        recordingId,
+        reanalyze: reanalyze,
+        analysisAttemptId: attemptId,
+      );
       return AnalysisStartOutcome._(
         message: 'Analyse eingereiht',
         analysisToObserve: (
@@ -127,8 +189,8 @@ class RecordingsController extends ChangeNotifier {
 
   bool get isUploading => _isUploading;
 
-  /// Führt Auswahl und Upload aus. Die View verarbeitet anschließend das
-  /// Ergebnis: Analyse beobachten, Liste nachladen und ggf. Meldung anzeigen.
+  /// Führt Auswahl und Upload aus und registriert bestätigte Analyseaufträge.
+  /// Die View übernimmt anschließend Listenreload und Meldung.
   Future<RecordingUploadOutcome?> upload({PickAudioFile? pickAudioFile}) async {
     if (_disposed || _isUploading || pickAudioFile == null) return null;
 
@@ -157,6 +219,12 @@ class RecordingsController extends ChangeNotifier {
           ? (recordingId: uploaded.id, analysisAttemptId: attemptId)
           : null;
 
+      if (analysisToObserve != null) {
+        _observeAnalysis(
+          analysisToObserve.recordingId,
+          analysisAttemptId: analysisToObserve.analysisAttemptId,
+        );
+      }
       return RecordingUploadOutcome._(
         shouldReload: true,
         analysisToObserve: analysisToObserve,
@@ -186,6 +254,286 @@ class RecordingsController extends ChangeNotifier {
       _isUploading = false;
       if (!_disposed) notifyListeners();
     }
+  }
+
+  bool _isResultsVersionCurrent(String recordingId, int version) =>
+      !_disposed &&
+      !isDeleting(recordingId) &&
+      !isDeleted(recordingId) &&
+      (_resultActionVersions[recordingId] ?? 0) == version;
+
+  /// Auch nach dem await in der View nochmals prüfen, bevor UI gezeigt wird.
+  bool isCurrentResults(AnalysisResultsOutcome outcome) =>
+      identical(outcome._owner, this) &&
+      _isResultsVersionCurrent(outcome._recordingId, outcome._actionVersion);
+
+  Future<AnalysisResultsOutcome?> loadResults(String recordingId) async {
+    final analysisApi = _analysisApi;
+    if (analysisApi == null ||
+        _disposed ||
+        isDeleting(recordingId) ||
+        isDeleted(recordingId)) {
+      return null;
+    }
+    final actionVersion = _resultActionVersions[recordingId] ?? 0;
+    try {
+      final results = await analysisApi.getDetections(recordingId);
+      if (!_isResultsVersionCurrent(recordingId, actionVersion)) return null;
+      return AnalysisResultsOutcome._(
+        owner: this,
+        recordingId: recordingId,
+        actionVersion: actionVersion,
+        results: results,
+      );
+    } catch (error) {
+      if (!_isResultsVersionCurrent(recordingId, actionVersion)) return null;
+      final String message;
+      if (error is ApiTimeoutException) {
+        message = error.message;
+      } else if (error is AnalysisApiException) {
+        message = error.message;
+      } else {
+        message = 'Analyseergebnisse konnten nicht angezeigt werden';
+      }
+      return AnalysisResultsOutcome._(
+        owner: this,
+        recordingId: recordingId,
+        actionVersion: actionVersion,
+        message: message,
+      );
+    }
+  }
+
+  bool isDeleting(String recordingId) =>
+      _deletingRecordingIds.contains(recordingId);
+
+  bool _hasActiveAnalysis(Recording recording) {
+    final attemptId = recording.currentAnalysisAttemptId;
+    return recording.isAnalysisPending ||
+        (attemptId != null && attemptId.isNotEmpty) ||
+        isStartingAnalysis(recording.id) ||
+        isAnalysisPending(recording.id);
+  }
+
+  // Ohne die eigene Dialog-/HTTP-Sperre: auch nach confirm erneut verwendbar.
+  bool _hasDeletableState(Recording recording) {
+    final knownRemovableStatus =
+        recording.status == RecordingStatus.uploaded ||
+        recording.isAnalysisFinished;
+    return knownRemovableStatus &&
+        !_hasActiveAnalysis(recording) &&
+        !isDeleted(recording.id);
+  }
+
+  bool canDeleteRecording(Recording recording) {
+    if (_disposed || isDeleting(recording.id) || isDeleted(recording.id)) {
+      return false;
+    }
+    return _hasDeletableState(recordingById(recording.id) ?? recording);
+  }
+
+  /// Die View stellt nur die Bestätigungsfrage. Die Sperre umfasst sowohl
+  /// diese Rückfrage als auch den anschließend bestätigten API-Aufruf.
+  Future<RecordingDeleteOutcome?> deleteRecording(
+    Recording recording, {
+    required ConfirmRecordingDeletion confirm,
+  }) async {
+    if (!canDeleteRecording(recording)) return null;
+    final recordingId = recording.id;
+    final beforeConfirmation = recordingById(recordingId) ?? recording;
+    _deletingRecordingIds.add(recordingId);
+    // Auch nach Abbrechen bleiben zuvor begonnene Ergebnisabrufe entwertet.
+    _resultActionVersions[recordingId] =
+        (_resultActionVersions[recordingId] ?? 0) + 1;
+    notifyListeners();
+    var requestSent = false;
+
+    try {
+      final confirmed = await confirm(beforeConfirmation);
+      if (_disposed || confirmed != true || isDeleted(recordingId)) return null;
+
+      // Während des Dialogs kann ein neuer Serverstand eingetroffen sein.
+      final currentRecording = recordingById(recordingId) ?? recording;
+      if (!_hasDeletableState(currentRecording)) {
+        return const RecordingDeleteOutcome._(
+          message:
+              'Die Aufnahme hat einen laufenden oder wartenden Analyseauftrag '
+              'und kann gerade nicht gelöscht werden.',
+          shouldReload: false,
+        );
+      }
+
+      // Erst der bestätigte API-Aufruf entwertet zuvor begonnene GETs.
+      invalidateLoads();
+      requestSent = true;
+      await _api.deleteRecording(recordingId);
+      if (_disposed) return null;
+
+      markDeleted(recordingId);
+      return const RecordingDeleteOutcome._(
+        message: 'Aufnahme gelöscht.',
+        shouldReload: true,
+      );
+    } catch (error) {
+      if (_disposed) return null;
+      if (!requestSent) {
+        return const RecordingDeleteOutcome._(
+          message: 'Die Löschbestätigung konnte nicht abgeschlossen werden.',
+          shouldReload: false,
+        );
+      }
+      final String message;
+      if (error is ApiTimeoutException) {
+        message = error.message;
+      } else if (error is RecordingDeleteException) {
+        message = error.message;
+      } else {
+        message =
+            'Der Löschvorgang konnte nicht bestätigt werden. '
+            'Die Liste wird aktualisiert.';
+      }
+      return RecordingDeleteOutcome._(message: message, shouldReload: true);
+    } finally {
+      _deletingRecordingIds.remove(recordingId);
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  bool isAnalysisPending(String recordingId) =>
+      _observedAnalyses.containsKey(recordingId);
+
+  String? get pollingErrorMessage => _pollingErrorMessage;
+
+  /// Registriert einen bestätigten Versuch ohne weiteren Start-POST.
+  /// Die View veranlasst den ersten Listenabruf ausdrücklich über load().
+  void observeAnalysis(
+    String recordingId, {
+    bool reanalyze = false,
+    String? analysisAttemptId,
+  }) {
+    if (_observeAnalysis(
+      recordingId,
+      reanalyze: reanalyze,
+      analysisAttemptId: analysisAttemptId,
+    )) {
+      notifyListeners();
+    }
+  }
+
+  // Interne Aufrufer veröffentlichen ihren Gesamtzustand anschließend selbst.
+  bool _observeAnalysis(
+    String recordingId, {
+    bool reanalyze = false,
+    String? analysisAttemptId,
+  }) {
+    if (_disposed || isDeleted(recordingId)) return false;
+    final attemptId = analysisAttemptId != null && analysisAttemptId.isNotEmpty
+        ? analysisAttemptId
+        : null;
+    _observedAnalyses[recordingId] = _ObservedAnalysis(
+      version: ++_observationVersion,
+      analysisAttemptId: attemptId,
+      awaitingProcessing: reanalyze && attemptId == null,
+    );
+    _analysisPollingTimer ??= Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => unawaited(_pollAnalysisStatuses()),
+    );
+    return true;
+  }
+
+  void _discoverAnalyses(List<Recording> recordings) {
+    for (final recording in recordings) {
+      if (!recording.isAnalysisPending || isAnalysisPending(recording.id)) {
+        continue;
+      }
+      // Einen aus Start/Upload bekannten Versuch nicht durch Listendaten ersetzen.
+      _observeAnalysis(
+        recording.id,
+        analysisAttemptId: recording.currentAnalysisAttemptId,
+      );
+    }
+  }
+
+  Future<void> _pollAnalysisStatuses() async {
+    if (_disposed || _isPolling || _observedAnalyses.isEmpty) return;
+    _isPolling = true;
+    final observationVersions = {
+      for (final entry in _observedAnalyses.entries)
+        entry.key: entry.value.version,
+    };
+
+    try {
+      final result = await load(background: true);
+      if (result == null || !isCurrent(result)) return;
+
+      final error = result.error;
+      if (error != null) {
+        if (error is ApiTimeoutException) {
+          _pollingErrorMessage =
+              'Analysestatus konnte wegen einer Zeitüberschreitung nicht '
+              'aktualisiert werden. Die angezeigten Daten können veraltet sein. '
+              'Neuer Versuch erfolgt automatisch.';
+          notifyListeners();
+        } else {
+          debugPrint('Analysestatus konnte nicht aktualisiert werden: $error');
+        }
+        return;
+      }
+
+      _pollingErrorMessage = null;
+      _reconcileAnalyses(result.recordings!, observationVersions);
+      // load() publiziert die Liste; jetzt auch Abschluss und Warnung publizieren.
+      notifyListeners();
+    } finally {
+      _isPolling = false;
+    }
+  }
+
+  void _reconcileAnalyses(
+    List<Recording> recordings,
+    Map<String, int> observationVersions,
+  ) {
+    final byId = {for (final recording in recordings) recording.id: recording};
+    for (final entry in _observedAnalyses.entries.toList()) {
+      final recordingId = entry.key;
+      final observed = entry.value;
+      // Ein vor Annahme dieses Versuchs gestarteter GET kann ihn nicht beenden.
+      if (observationVersions[recordingId] != observed.version) continue;
+
+      final recording = byId[recordingId];
+      if (recording == null) {
+        _observedAnalyses.remove(recordingId);
+        continue;
+      }
+      final expectedAttemptId = observed.analysisAttemptId;
+      if (expectedAttemptId != null) {
+        if (recording.lastCompletedAnalysisAttemptId == expectedAttemptId &&
+            recording.isAnalysisFinished) {
+          _observedAnalyses.remove(recordingId);
+        }
+        continue;
+      }
+      if (observed.awaitingProcessing) {
+        if (recording.status == RecordingStatus.processing) {
+          _observedAnalyses[recordingId] = _ObservedAnalysis(
+            version: observed.version,
+          );
+        }
+        continue;
+      }
+      if (recording.isAnalysisFinished) {
+        _observedAnalyses.remove(recordingId);
+      }
+    }
+    _stopPollingIfIdle();
+  }
+
+  void _stopPollingIfIdle() {
+    if (_observedAnalyses.isNotEmpty) return;
+    _analysisPollingTimer?.cancel();
+    _analysisPollingTimer = null;
+    _pollingErrorMessage = null;
   }
 
   RecordingsLoadStatus get status => _status;
@@ -236,6 +584,8 @@ class RecordingsController extends ChangeNotifier {
       );
       _status = RecordingsLoadStatus.ready;
       _error = null;
+      // Nur aktuelle Listen dürfen neue serverseitige Aufträge entdecken.
+      _discoverAnalyses(_recordings);
       final result = RecordingsLoadResult._(
         owner: this,
         version: version,
@@ -274,7 +624,10 @@ class RecordingsController extends ChangeNotifier {
   /// Erst nach bestätigtem Löscherfolg aufrufen, nicht bei unklarem Transport.
   void markDeleted(String id) {
     if (_disposed || !_deletedIds.add(id)) return;
+    _resultActionVersions[id] = (_resultActionVersions[id] ?? 0) + 1;
     invalidateLoads();
+    _observedAnalyses.remove(id);
+    _stopPollingIfIdle();
     _recordings = List<Recording>.unmodifiable(
       _recordings.where((recording) => recording.id != id),
     );
@@ -286,6 +639,11 @@ class RecordingsController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _analysisPollingTimer?.cancel();
+    _analysisPollingTimer = null;
+    _observedAnalyses.clear();
+    _resultActionVersions.clear();
+    _pollingErrorMessage = null;
     ++_loadVersion;
     // Der HTTP-Client gehört weiterhin dem App-Einstieg in main.dart.
     super.dispose();

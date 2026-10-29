@@ -1,44 +1,40 @@
 import 'package:flutter/material.dart';
 
-// Herkunft des erfolgreichen Ergebnisstands, unabhängig von der Trefferzahl.
-enum AnalysisResultsState { none, current, previous }
+import '../models/analysis_results.dart';
+import '../models/recording.dart';
+
+// Bestehende Imports des Zustands über den Dialog bleiben gültig.
+export '../models/analysis_results.dart' show AnalysisResultsState;
 
 class AnalysisResultsDialog extends StatelessWidget {
-  final AnalysisResultsState resultsState;
-  final String? analysisStatus;
-  final List<Map<String, dynamic>> detections;
+  final AnalysisResults results;
 
-  const AnalysisResultsDialog({
-    super.key,
-    required this.resultsState,
-    required this.analysisStatus,
-    required this.detections,
-  });
+  const AnalysisResultsDialog({super.key, required this.results});
 
-  String get _heading => switch (resultsState) {
+  String get _heading => switch (results.resultsState) {
     AnalysisResultsState.none =>
       'Noch keine erfolgreichen Analyseergebnisse vorhanden',
     AnalysisResultsState.current => 'Aktuelle Ergebnisse',
     AnalysisResultsState.previous => 'Ergebnisse einer früheren Analyse',
   };
 
-  IconData get _icon => switch (resultsState) {
+  IconData get _icon => switch (results.resultsState) {
     AnalysisResultsState.none => Icons.info_outline,
     AnalysisResultsState.current => Icons.check_circle_outline,
     AnalysisResultsState.previous => Icons.history,
   };
 
   String? get _statusMessage {
-    if (resultsState == AnalysisResultsState.current) {
+    if (results.resultsState == AnalysisResultsState.current) {
       return 'Die Analyse wurde erfolgreich abgeschlossen.';
     }
-    if (resultsState != AnalysisResultsState.previous) {
+    if (results.resultsState != AnalysisResultsState.previous) {
       return null;
     }
-    return switch (analysisStatus) {
-      'queued' => 'Die neue Analyse ist eingereiht.',
-      'processing' => 'Die neue Analyse läuft noch.',
-      'failed' => 'Die letzte Analyse war nicht erfolgreich.',
+    return switch (results.status) {
+      RecordingStatus.queued => 'Die neue Analyse ist eingereiht.',
+      RecordingStatus.processing => 'Die neue Analyse läuft noch.',
+      RecordingStatus.failed => 'Die letzte Analyse war nicht erfolgreich.',
       _ => null,
     };
   }
@@ -67,7 +63,7 @@ class AnalysisResultsDialog extends StatelessWidget {
             const SizedBox(height: 8),
             Text(statusMessage),
           ],
-          if (resultsState == AnalysisResultsState.previous) ...[
+          if (results.resultsState == AnalysisResultsState.previous) ...[
             const SizedBox(height: 8),
             const Text(
               'Die angezeigten Ergebnisse stammen aus einer früheren '
@@ -79,17 +75,17 @@ class AnalysisResultsDialog extends StatelessWidget {
     );
   }
 
-  Widget _buildDetection(Map<String, dynamic> detection) {
-    final confidence = (detection['confidence'] as num).toDouble();
-    final startSeconds = (detection['start_seconds'] as num).toDouble();
-    final endSeconds = (detection['end_seconds'] as num).toDouble();
+  Widget _buildDetection(AudioDetection detection) {
+    final confidence = detection.confidence;
+    final startSeconds = detection.startSeconds;
+    final endSeconds = detection.endSeconds;
     final confidenceText =
         '${(confidence * 100).toStringAsFixed(2).replaceAll('.', ',')} %';
     final startText = startSeconds.toStringAsFixed(2).replaceAll('.', ',');
     final endText = endSeconds.toStringAsFixed(2).replaceAll('.', ',');
 
     return ListTile(
-      title: Text(detection['species_name'].toString()),
+      title: Text(detection.speciesName),
       subtitle: Text('$startText–$endText s'),
       trailing: Text(
         confidenceText,
@@ -100,8 +96,10 @@ class AnalysisResultsDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final resultCount = detections.isEmpty ? 1 : detections.length;
-    final itemCount = resultsState == AnalysisResultsState.none
+    final resultCount = results.detections.isEmpty
+        ? 1
+        : results.detections.length;
+    final itemCount = results.resultsState == AnalysisResultsState.none
         ? 1
         : resultCount + 1;
 
@@ -118,14 +116,14 @@ class AnalysisResultsDialog extends StatelessWidget {
             if (index == 0) {
               return _buildHeader();
             }
-            if (detections.isEmpty) {
+            if (results.detections.isEmpty) {
               return Text(
-                resultsState == AnalysisResultsState.previous
+                results.resultsState == AnalysisResultsState.previous
                     ? 'In der früheren Analyse wurden keine Vogelarten erkannt.'
                     : 'Keine Vogelarten erkannt',
               );
             }
-            return _buildDetection(detections[index - 1]);
+            return _buildDetection(results.detections[index - 1]);
           },
         ),
       ),

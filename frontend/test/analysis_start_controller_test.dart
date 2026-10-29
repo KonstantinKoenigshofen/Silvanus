@@ -490,18 +490,16 @@ void main() {
   });
 
   test(
-    'Startsperre beschreibt nur HTTP-Annahme und keinen dauerhaften Pollingzustand',
+    'angenommene Analyse bleibt nach Freigabe der HTTP-Sperre weiter geschützt',
     () async {
       await harness.startSuccessfully('a');
       expect(controller.isStartingAnalysis('a'), isFalse);
-      final second = controller.startAnalysis('a', reanalyze: true);
-      expect(harness.analysisApi.calls, hasLength(2));
-      expect(controller.isStartingAnalysis('a'), isTrue);
-      harness.analysisApi.calls.last.response.complete('attempt-neu');
-      final outcome = (await second)!;
+      expect(controller.isAnalysisPending('a'), isTrue);
 
-      expect(outcome.analysisToObserve!.reanalyze, isTrue);
+      expect(await controller.startAnalysis('a', reanalyze: true), isNull);
+      expect(harness.analysisApi.calls, hasLength(1));
       expect(controller.isStartingAnalysis('a'), isFalse);
+      expect(controller.isAnalysisPending('a'), isTrue);
       expect(harness.recordingsApi.gets, isEmpty);
     },
   );

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'api_request.dart';
+import '../models/analysis_results.dart';
 
 class AnalysisApiException implements Exception {
   final int statusCode;
@@ -82,7 +83,7 @@ class AnalysisApi {
     return null;
   }
 
-  Future<Map<String, dynamic>> getDetections(String recordingId) async {
+  Future<AnalysisResults> getDetections(String recordingId) async {
     // 1. URL des Ergebnis-Endpunkts erstellen
     final uri = baseUrl.resolve(
       '/recordings/${Uri.encodeComponent(recordingId)}/detections',
@@ -119,8 +120,8 @@ class AnalysisApi {
       throw const FormatException('Ungültiges Format der Analyseergebnisse');
     }
 
-    // 6. Ergebnisse zurückgeben
-    return decoded;
+    // 6. JSON an der API-Grenze in typisierte Ergebnisdaten umwandeln.
+    return AnalysisResults.fromJson(decoded);
   }
 
   String _readErrorMessage(http.Response response, String fallbackMessage) {
