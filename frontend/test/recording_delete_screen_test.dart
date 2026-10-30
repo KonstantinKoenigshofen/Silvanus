@@ -244,7 +244,7 @@ void main() {
         await _confirm(tester);
         expect(deletes, 1);
         expect(find.byType(AlertDialog), findsNothing);
-        await _selectTab(tester, 'Analyse-Chat');
+        await _selectTab(tester, 'Chat');
         await _selectTab(tester, 'Datenbestand');
         final deleting = _action('target', 'Wird gelöscht...');
         expect(deleting, findsOneWidget);

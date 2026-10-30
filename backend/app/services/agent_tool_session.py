@@ -1,0 +1,191 @@
+import asyncio
+import copy
+import json
+import math
+from typing import Any, Literal
+
+from app.services.agent_protocol import (
+    AgentDataChangedError,
+    AgentProtocolError,
+    AgentSource,
+    ToolCall,
+    ToolDefinition,
+)
+from app.services.agent_read_tools import AgentReadTools, AgentRecordingNotFoundError
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, allow_nan=False)
+
+
+_PAGE_PROPERTIES = {
+    "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+    "offset": {"type": "integer", "minimum": 0},
+}
+TOOL_DEFINITIONS = (
+    ToolDefinition(
+        "list_recordings",
+        "Liest eine Seite der Aufnahmeübersicht. has_more und total beachten.",
+        _json({"type": "object", "properties": _PAGE_PROPERTIES, "additionalProperties": False}),
+    ),
+    ToolDefinition(
+        "get_recording_results",
+        "Liest gespeicherte Modellhinweise mit Quellen. Nulltreffer und none unterscheiden.",
+        _json({
+            "type": "object",
+            "properties": {
+                **_PAGE_PROPERTIES,
+                "recording_id": {"type": "string", "minLength": 1},
+                "min_confidence": {"type": "number", "minimum": 0, "maximum": 1},
+            },
+            "required": ["recording_id"],
+            "additionalProperties": False,
+        }),
+    ),
+)
+
+
+def _reject_constant(value: str) -> None:
+    raise ValueError("Nicht endliche JSON-Zahl")
+
+
+def _finite_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("Nicht endliche JSON-Zahl")
+    return number
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Doppelter JSON-Schlüssel")
+        result[key] = value
+    return result
+
+
+def _arguments(raw: str, *, allowed: set[str], required: set[str]) -> dict[str, Any]:
+    if not isinstance(raw, str) or len(raw) > 8000:
+        raise ValueError("Ungültige Argumente")
+    value = json.loads(
+        raw, parse_constant=_reject_constant, parse_float=_finite_float,
+        object_pairs_hook=_unique_object,
+    )
+    if not isinstance(value, dict) or not required <= value.keys() <= allowed:
+        raise ValueError("Ungültige Argumente")
+    return value
+
+
+def _error(code: str, message: str) -> str:
+    return _json({"ok": False, "error": {"code": code, "message": message}})
+
+
+class AgentToolSession:
+    """Werkzeugzugriff und Quellensnapshots genau eines Frageablaufs."""
+
+    def __init__(self, read_tools: AgentReadTools):
+        self._tools = read_tools
+        self._sources: dict[str, AgentSource] = {}
+        self._revisions: dict[str, tuple] = {}
+        self._list_total: int | None = None
+        self.read_attempted = False
+
+    async def execute(self, call: ToolCall) -> str:
+        if call.name == "list_recordings":
+            function = self._tools.list_recordings
+            allowed, required = {"limit", "offset"}, set()
+        elif call.name == "get_recording_results":
+            function = self._tools.get_recording_results
+            allowed = {"recording_id", "min_confidence", "limit", "offset"}
+            required = {"recording_id"}
+        else:
+            return _error("unknown_tool", "Dieses Werkzeug ist nicht verfügbar.")
+
+        try:
+            arguments = _arguments(call.arguments_json, allowed=allowed, required=required)
+        except (ValueError, TypeError, RecursionError):
+            return _error("invalid_arguments", "Die Werkzeugargumente sind ungültig.")
+
+        self.read_attempted = True
+        try:
+            result = await asyncio.to_thread(function, **arguments)
+        except AgentRecordingNotFoundError:
+            if arguments.get("recording_id") in self._revisions:
+                raise AgentDataChangedError("Der Datenbestand hat sich während der Frage geändert.")
+            return _error("recording_not_found", "Die Aufnahme wurde nicht gefunden.")
+        except (ValueError, TypeError):
+            return _error("invalid_arguments", "Die Werkzeugargumente sind ungültig.")
+        except Exception:
+            return _error("tool_failed", "Die Daten konnten gerade nicht gelesen werden.")
+
+        try:
+            content, sources, revisions, total = self._prepare(call.name, result)
+        except AgentDataChangedError:
+            raise
+        except Exception:
+            return _error("tool_failed", "Die Werkzeugdaten konnten nicht verarbeitet werden.")
+        if len(content) > 64000:
+            return _error("result_too_large", "Die Rückgabe ist zu groß. Bitte eine kleinere Seite anfragen.")
+        # Nur tatsächlich gelieferte, vollständig serialisierte Daten belegen.
+        self._sources, self._revisions, self._list_total = sources, revisions, total
+        return content
+
+    def _prepare(self, name: str, result: dict) -> tuple[str, dict, dict, int | None]:
+        data = copy.deepcopy(result)
+        sources = self._sources.copy()
+        revisions = self._revisions.copy()
+        total = self._list_total
+
+        def add(kind: Literal["recording_list", "recording", "detection"], values: dict) -> str:
+            source_id = f"S{len(sources) + 1}"
+            sources[source_id] = AgentSource(source_id, kind, _json(values))
+            return source_id
+
+        def recording_source(recording: dict, counts: dict | None = None) -> str:
+            identifier = recording["id"]
+            keys = ("filename", "status", "uploaded_at", "last_successful_analysis_at", "results_state")
+            revision = tuple(recording[key] for key in keys)
+            if identifier in revisions and revisions[identifier] != revision:
+                raise AgentDataChangedError("Der Datenbestand hat sich während der Frage geändert.")
+            revisions[identifier] = revision
+            values = {"recording_id": identifier, **{key: recording[key] for key in keys}}
+            if counts is not None:
+                values.update({key: counts[key] for key in (
+                    "total_detections", "matching_detections", "min_confidence",
+                )})
+            return add("recording", values)
+
+        if name == "list_recordings":
+            if total is not None and total != data["total"]:
+                raise AgentDataChangedError("Der Datenbestand hat sich während der Frage geändert.")
+            total = data["total"]
+            data["source_id"] = add("recording_list", {
+                "total": total,
+                "limit": data["limit"],
+                "offset": data["offset"],
+                "returned_count": len(data["recordings"]),
+                "has_more": data["has_more"],
+            })
+            for recording in data["recordings"]:
+                recording["source_id"] = recording_source(recording)
+        else:
+            source_id = recording_source(data["recording"], data)
+            data["source_id"] = data["recording"]["source_id"] = source_id
+            for detection in data["detections"]:
+                detection["source_id"] = add("detection", {
+                    **detection["source"],
+                    "species_name": detection["species_name"],
+                    "confidence": detection["confidence"],
+                })
+        return _json({"ok": True, "data": data}), sources, revisions, total
+
+    def response_sources(self, source_ids: tuple[str, ...]) -> tuple[AgentSource, ...]:
+        if type(source_ids) is not tuple or any(not isinstance(item, str) for item in source_ids):
+            raise AgentProtocolError("Die Quellenangaben des Modells sind ungültig.")
+        if len(set(source_ids)) != len(source_ids) or (self._sources and not source_ids):
+            raise AgentProtocolError("Die Quellenangaben des Modells fehlen oder sind doppelt.")
+        try:
+            return tuple(self._sources[identifier] for identifier in source_ids)
+        except KeyError as error:
+            raise AgentProtocolError("Das Modell hat eine unbekannte Quelle angegeben.") from error

@@ -10,7 +10,7 @@ import 'package:frontend/screens/recordings_screen.dart';
 import 'package:frontend/services/analysis_api.dart';
 import 'package:frontend/services/recordings_api.dart';
 
-const _chatPlaceholder = 'Der Analyse-Chat ist noch nicht verfügbar.';
+const _chatPlaceholder = 'Der Chat ist noch nicht verfügbar.';
 const _chatScope = 'Fragen zu allen Gebieten und verfügbaren Daten.';
 
 http.Response _json(Object body, [int status = 200]) => http.Response(
@@ -110,7 +110,7 @@ void main() {
         expect(find.text(_chatPlaceholder), findsNothing);
         expect(listRequests, 1);
 
-        await _selectSection(tester, 'Analyse-Chat');
+        await _selectSection(tester, 'Chat');
         expect(find.text(_chatPlaceholder), findsOneWidget);
         expect(find.text(_chatScope), findsOneWidget);
         expect(find.text('forest.wav'), findsNothing);
@@ -137,7 +137,7 @@ void main() {
 
   for (final initialStatus in ['queued', 'processing']) {
     testWidgets(
-      'beobachtet einen $initialStatus-Auftrag auch im Analyse-Chat bis zum Abschluss',
+      'beobachtet einen $initialStatus-Auftrag auch im Chat bis zum Abschluss',
       (tester) async {
         var listRequests = 0;
         var unexpectedRequests = 0;
@@ -165,7 +165,7 @@ void main() {
             find.text(initialStatus == 'queued' ? 'Eingereiht' : 'In Analyse'),
             findsOneWidget,
           );
-          await _selectSection(tester, 'Analyse-Chat');
+          await _selectSection(tester, 'Chat');
 
           await _tick(tester);
           expect(listRequests, 2);
@@ -253,7 +253,7 @@ void main() {
           expect(pickerCalls, 1);
           expect(find.text('Wird hochgeladen...'), findsOneWidget);
 
-          await _selectSection(tester, 'Analyse-Chat');
+          await _selectSection(tester, 'Chat');
           await _selectSection(tester, 'Datenbestand');
           final uploadButton = find.widgetWithText(
             FloatingActionButton,
@@ -270,7 +270,7 @@ void main() {
           expect(pickerCalls, 1);
           expect(listRequests, 1);
 
-          await _selectSection(tester, 'Analyse-Chat');
+          await _selectSection(tester, 'Chat');
           uploadResponse.complete(
             _json({
               'id': 'recording',
@@ -333,7 +333,7 @@ void main() {
         client,
         () async {
           expect(listRequests, 1);
-          await _selectSection(tester, 'Analyse-Chat');
+          await _selectSection(tester, 'Chat');
           expect(find.text(_chatPlaceholder), findsOneWidget);
           initialResponse.complete(
             _json([_row('uploaded', filename: 'late.wav')]),
@@ -378,7 +378,7 @@ void main() {
           tester,
           client,
           () async {
-            final chat = find.widgetWithText(TextButton, 'Analyse-Chat');
+            final chat = find.widgetWithText(TextButton, 'Chat');
             final data = find.widgetWithText(TextButton, 'Datenbestand');
             expect(chat.hitTestable(), findsOneWidget);
             expect(data.hitTestable(), findsOneWidget);
@@ -408,7 +408,7 @@ void main() {
             );
             expect(tester.takeException(), isNull);
 
-            await _selectSection(tester, 'Analyse-Chat');
+            await _selectSection(tester, 'Chat');
             expect(find.text(_chatPlaceholder), findsOneWidget);
             expect(find.text(_chatScope), findsOneWidget);
             expect(tester.takeException(), isNull);
