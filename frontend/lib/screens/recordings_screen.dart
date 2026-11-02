@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/analysis_api.dart';
 import '../services/recordings_api.dart';
+import '../services/chat_api.dart';
 import 'analysis_chat_screen.dart';
 import 'recordings_view.dart';
 
@@ -14,12 +15,14 @@ class RecordingsScreen extends StatefulWidget {
   final RecordingsApi api;
   final PickAudioFile? pickAudioFile;
   final AnalysisApi? analysisApi;
+  final ChatApi? chatApi;
 
   const RecordingsScreen({
     super.key,
     required this.api,
     this.pickAudioFile,
     this.analysisApi,
+    this.chatApi,
   });
 
   @override
@@ -86,7 +89,13 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
       body: IndexedStack(
         index: _section.index,
         children: [
-          const AnalysisChatScreen(),
+          ExcludeFocus(
+            excluding: _section != _AppSection.analysisChat,
+            child: TickerMode(
+              enabled: _section == _AppSection.analysisChat,
+              child: AnalysisChatScreen(api: widget.chatApi),
+            ),
+          ),
           TickerMode(
             enabled: _section == _AppSection.data,
             child: RecordingsView(
@@ -127,7 +136,11 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
           ),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
-        onPressed: () => setState(() => _section = section),
+        onPressed: () {
+          if (_section == section) return;
+          FocusManager.instance.primaryFocus?.unfocus();
+          setState(() => _section = section);
+        },
         child: compact
             ? Text(label, textAlign: TextAlign.center)
             : Row(

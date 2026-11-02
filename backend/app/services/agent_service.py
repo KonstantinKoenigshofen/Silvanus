@@ -98,7 +98,9 @@ class AgentService:
                 new_ids.add(call.call_id)
             call_ids.update(new_ids)
             tool_count += len(turn.tool_calls)
-            messages.append(AgentMessage("assistant", tool_calls=turn.tool_calls))
+            messages.append(AgentMessage(
+                "assistant", tool_calls=turn.tool_calls, model_context=turn.model_context,
+            ))
             for call in turn.tool_calls:
                 content = await session.execute(call)
                 messages.append(AgentMessage(
@@ -114,6 +116,12 @@ class AgentService:
             or type(turn.source_ids) is not tuple
         ):
             raise AgentProtocolError("Das Modell hat ein ungültiges Antwortformat geliefert.")
+        if turn.model_context is not None and (
+            not isinstance(turn.model_context, str)
+            or not turn.model_context.strip()
+            or len(turn.model_context) > 256000
+        ):
+            raise AgentProtocolError("Das Modell hat ungültige Verlaufsdaten geliefert.")
         if turn.tool_calls:
             if turn.answer is not None or turn.source_ids:
                 raise AgentProtocolError("Werkzeuganforderung und Endantwort müssen getrennt sein.")

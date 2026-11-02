@@ -17,6 +17,7 @@ class AgentMessage:
     tool_calls: tuple[ToolCall, ...] = ()
     tool_call_id: str | None = None
     name: str | None = None
+    model_context: str | None = None
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,7 @@ class ModelTurn:
     answer: str | None = None
     source_ids: tuple[str, ...] = ()
     tool_calls: tuple[ToolCall, ...] = ()
+    model_context: str | None = None
 
 
 class AgentModel(Protocol):

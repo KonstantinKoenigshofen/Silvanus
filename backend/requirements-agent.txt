@@ -1,0 +1,2 @@
+# Additional dependency for the Gemini HTTP adapter.
+httpx==0.28.1

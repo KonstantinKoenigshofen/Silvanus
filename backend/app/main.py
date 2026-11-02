@@ -6,6 +6,8 @@ from fastapi import FastAPI, File, HTTPException, UploadFile, Request, Response,
 from pydantic import BaseModel
 from contextlib import asynccontextmanager
 
+from app.api.chat import router as chat_router
+from app.services.agent_factory import create_agent_service
 
 from app.services.audio_validator import (
     InvalidAudioError,
@@ -146,6 +148,15 @@ UPLOAD_DIR = PROJECT_ROOT / "data" / "recordings"
 DB_PATH = PROJECT_ROOT / "data" / "silvanus.db"
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+
+
+def create_chat_agent_service():
+    """Verwendet die aktuelle Datenbank und liest Gemini-Konfiguration erst bei Bedarf."""
+    return create_agent_service(DB_PATH)
+
+
+app.state.agent_service_factory = create_chat_agent_service
+app.include_router(chat_router)
 
 
 @app.get("/health")

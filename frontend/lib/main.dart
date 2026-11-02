@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'screens/recordings_screen.dart';
 import 'services/recordings_api.dart';
 import 'services/analysis_api.dart';
+import 'services/chat_api.dart';
 import 'theme/silvanus_theme.dart';
 
 void main() {
@@ -25,12 +26,13 @@ class _SilvanusAppState extends State<SilvanusApp> {
 
   // NEU: API zum Starten von BirdNET-Analysen
   late final AnalysisApi _analysisApi;
+  late final ChatApi _chatApi;
 
   @override
   void initState() {
     super.initState();
 
-    // Gemeinsamer HTTP-Client für beide APIs
+    // Gemeinsamer HTTP-Client für die APIs
     _client = http.Client();
 
     // Bestehende API für Aufnahmen und Uploads
@@ -38,6 +40,10 @@ class _SilvanusAppState extends State<SilvanusApp> {
 
     // NEU: Analyse-API initialisieren
     _analysisApi = AnalysisApi(
+      client: _client,
+      baseUrl: Uri.parse('http://127.0.0.1:8000'),
+    );
+    _chatApi = ChatApi(
       client: _client,
       baseUrl: Uri.parse('http://127.0.0.1:8000'),
     );
@@ -96,6 +102,7 @@ class _SilvanusAppState extends State<SilvanusApp> {
 
         // NEU: Analyse-API an den Screen übergeben
         analysisApi: _analysisApi,
+        chatApi: _chatApi,
 
         // Bestehende Dateiauswahl beibehalten
         pickAudioFile: _pickAudioFile,

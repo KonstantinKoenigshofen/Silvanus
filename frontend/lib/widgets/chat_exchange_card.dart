@@ -1,0 +1,118 @@
+import 'package:flutter/material.dart';
+
+import '../models/chat_exchange.dart';
+import '../theme/silvanus_theme.dart';
+import 'chat_sources.dart';
+
+class ChatExchangeCard extends StatelessWidget {
+  final ChatExchange exchange;
+
+  const ChatExchangeCard({super.key, required this.exchange});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: SilvanusTheme.sage.withValues(alpha: 0.25),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Du',
+                  style: text.labelLarge?.copyWith(
+                    color: SilvanusTheme.primary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SelectableText(
+                  exchange.question,
+                  style: text.bodyLarge?.copyWith(height: 1.5),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.eco_outlined,
+                        size: 20,
+                        color: SilvanusTheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text('Silvanus', style: text.titleSmall)),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (exchange.status == ChatExchangeStatus.sending)
+                    const Row(
+                      children: [
+                        SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        SizedBox(width: 12),
+                        Expanded(child: Text('Antwort wird erstellt...')),
+                      ],
+                    ),
+                  if (exchange.response case final response?) ...[
+                    SelectableText(
+                      response.answer,
+                      style: text.bodyLarge?.copyWith(height: 1.6),
+                    ),
+                    const SizedBox(height: 18),
+                    ChatSources(
+                      exchangeId: exchange.id,
+                      sources: response.sources,
+                    ),
+                  ],
+                  if (exchange.failure case final failure?)
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.errorContainer,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Frage konnte nicht beantwortet werden',
+                              style: text.titleSmall,
+                            ),
+                            const SizedBox(height: 8),
+                            SelectableText(failure.message),
+                            const SizedBox(height: 8),
+                            const Text(
+                              'Du kannst den Entwurf bearbeiten und erneut senden.',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
