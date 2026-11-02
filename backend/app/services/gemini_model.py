@@ -19,12 +19,14 @@ Quellenkennungen) aus. Werkzeuganforderungen erfolgen über Function Calling.
 Lies vor deiner Endantwort die benötigten gespeicherten Daten. Verwende nur
 Quellenkennungen, die in den Werkzeugantworten tatsächlich geliefert wurden.
 """
+# Größen prüfen wir nach dem Empfang. Große Arraygrenzen können Geminis
+# Schema-Compiler überlasten; hier beschreiben wir nur die Antwortstruktur.
 _ANSWER_SCHEMA = {
     "type": "object",
     "properties": {
-        "answer": {"type": "string", "minLength": 1, "maxLength": 12000},
+        "answer": {"type": "string"},
         "source_ids": {
-            "type": "array", "items": {"type": "string"}, "maxItems": 1000,
+            "type": "array", "items": {"type": "string"},
         },
     },
     "required": ["answer", "source_ids"],
