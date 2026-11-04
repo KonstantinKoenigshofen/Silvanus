@@ -49,10 +49,18 @@ class ChatExchangeCard extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      const Icon(
-                        Icons.eco_outlined,
-                        size: 20,
-                        color: SilvanusTheme.primary,
+                      Image.asset(
+                        'assets/branding/silvanus_icon.png',
+                        width: 32,
+                        height: 32,
+                        fit: BoxFit.contain,
+                        excludeFromSemantics: true,
+                        errorBuilder: (context, error, stackTrace) =>
+                            const Icon(
+                              Icons.eco_outlined,
+                              size: 32,
+                              color: SilvanusTheme.primary,
+                            ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(child: Text('Silvanus', style: text.titleSmall)),
