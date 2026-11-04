@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/analysis_api.dart';
 import '../services/recordings_api.dart';
 import '../services/chat_api.dart';
+import '../widgets/app_brand.dart';
 import 'analysis_chat_screen.dart';
 import 'recordings_view.dart';
 
@@ -36,21 +37,11 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
   @override
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).width < 600;
-    final theme = Theme.of(context);
-    final brand = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Icon(Icons.eco_outlined, size: 26),
-        const SizedBox(width: 8),
-        Text(
-          'Silvanus',
-          style: theme.textTheme.titleLarge?.copyWith(
-            color: theme.appBarTheme.foregroundColor,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
-    );
+    // Logo, Abstand und Reserve bleiben fest; die Navigation folgt der Schrift.
+    final navigationHeight = MediaQuery.textScalerOf(
+      context,
+    ).scale(48).clamp(48.0, double.infinity).toDouble();
+    const brand = AppBrand();
     final chatButton = _navigationButton(
       section: _AppSection.analysisChat,
       label: 'Chat',
@@ -75,7 +66,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        toolbarHeight: compact ? 124 : 80,
+        toolbarHeight: compact ? 76 + navigationHeight : 80,
         titleSpacing: compact ? 16 : 24,
         title: compact
             ? Column(
@@ -83,7 +74,13 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [brand, const SizedBox(height: 12), navigation],
               )
-            : Row(children: [brand, const SizedBox(width: 32), navigation]),
+            : Row(
+                children: [
+                  const Flexible(child: brand),
+                  const SizedBox(width: 32),
+                  navigation,
+                ],
+              ),
       ),
       // Die Datenansicht wird beim Wechsel nur unsichtbar, nicht entfernt.
       body: IndexedStack(
