@@ -1,6 +1,6 @@
 # Silvanus
 
-Silvanus ist der Prototyp eines KI-gestützten Naturschutz-Agenten. Langfristig soll er Foto-, Audio-, GIS- und weitere Umweltdaten zusammenführen und auswerten, um Naturschutzgebiete zu überwachen und ökologische Veränderungen sichtbar zu machen. Der aktuelle Prototyp konzentriert sich auf die Verwaltung und Analyse von Vogelstimmenaufnahmen mit BirdNET sowie einen KI-Chat zur Abfrage gespeicherter Analyseergebnisse.
+Silvanus ist der Prototyp eines Naturschutz-KI-Agenten. Langfristig soll er Foto-, Audio-, GIS- und weitere Umweltdaten zusammenführen und auswerten, um Naturschutzgebiete zu überwachen und ökologische Veränderungen sichtbar zu machen. Der aktuelle Prototyp konzentriert sich auf die Verwaltung und Analyse von Vogelstimmenaufnahmen mit BirdNET sowie einen KI-Chat zur Abfrage gespeicherter Analyseergebnisse.
 
 ## Tech-Stack
 
