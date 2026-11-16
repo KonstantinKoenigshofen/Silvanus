@@ -508,8 +508,25 @@ class RecordingsController extends ChangeNotifier {
       }
       final expectedAttemptId = observed.analysisAttemptId;
       if (expectedAttemptId != null) {
-        if (recording.lastCompletedAnalysisAttemptId == expectedAttemptId &&
-            recording.isAnalysisFinished) {
+        final currentAttemptId = recording.currentAnalysisAttemptId;
+        if (currentAttemptId != null && currentAttemptId.isNotEmpty) {
+          if (recording.isAnalysisPending &&
+              currentAttemptId != expectedAttemptId) {
+            _observedAnalyses[recordingId] = _ObservedAnalysis(
+              version: observed.version,
+              analysisAttemptId: currentAttemptId,
+            );
+          }
+          continue;
+        }
+        final completedAttemptId = recording.lastCompletedAnalysisAttemptId;
+        // Dieser GET begann nach Registrierung des Versuchs und ist noch aktuell.
+        // Sein Endstatus gilt auch, wenn ein anderer Client inzwischen weitere
+        // Versuche beendet hat. UUIDs haben keine zeitliche Reihenfolge; nur auf
+        // die eigene Abschlusskennung zu warten könnte daher endlos blockieren.
+        if (recording.isAnalysisFinished &&
+            completedAttemptId != null &&
+            completedAttemptId.isNotEmpty) {
           _observedAnalyses.remove(recordingId);
         }
         continue;

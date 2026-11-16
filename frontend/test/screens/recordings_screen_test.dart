@@ -1128,8 +1128,8 @@ void main() {
         listRequests++;
 
         // Die erste Analyse ist bereits abgeschlossen.
-        // Beim zweiten Abruf ist weiterhin nur
-        // der alte Analyseversuch abgeschlossen.
+        // Beim zweiten Abruf wartet die neue Analyse noch;
+        // der alte Abschluss bleibt dabei als Metadatum erhalten.
         //
         // Ab dem dritten Abruf ist der NEUE
         // Analyseversuch fertig.
@@ -1142,7 +1142,9 @@ void main() {
             {
               'id': '123',
               'filename': 'forest.wav',
-              'status': 'done',
+              'status': listRequests == 2 ? 'queued' : 'done',
+              'current_analysis_attempt_id':
+                  listRequests == 2 ? 'attempt-2' : null,
               'uploaded_at': '2026-10-18T12:00:00Z',
               'last_completed_analysis_attempt_id':
                   completedAttemptId,
@@ -1209,7 +1211,7 @@ void main() {
 
       await tester.pump();
 
-      // 1. Polling: noch die alte Analyse.
+      // 1. Polling: neuer Auftrag queued, mit Abschlusskennung der alten Analyse.
       await tester.pump(const Duration(seconds: 2));
       await tester.pump();
 
