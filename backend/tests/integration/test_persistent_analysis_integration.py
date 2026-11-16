@@ -22,9 +22,9 @@ def inference(monkeypatch):
         paths.append(path)
         return detections
 
-    monkeypatch.setattr(main.BirdNETService, "analyze", analyze)
+    monkeypatch.setattr(main.ProcessBirdNETService, "analyze", analyze)
     loader = Mock(side_effect=AssertionError("Real model must not load"))
-    monkeypatch.setattr(main, "load_birdnet_model", loader)
+    monkeypatch.setattr(main.ProcessBirdNETService, "_start", loader)
     return paths, detections, loader
 
 
@@ -43,12 +43,12 @@ def save_queued_recording(recording_id, attempt_id):
     return path
 
 
-def test_restart_replays_saved_job_without_new_upload_or_new_attempt(inference):
+def test_restart_replays_saved_job_without_new_upload_or_new_attempt(inference, wait_for_analysis):
     paths, expected, loader = inference
     path = save_queued_recording("survivor", "persisted-attempt")
     # No RAM queue was notified: simulate a crash immediately after DB commit.
     with TestClient(main.app):
-        pass
+        wait_for_analysis("survivor")
     row = get_recording(main.DB_PATH, "survivor")
     assert row["status"] == "done"
     assert row["last_completed_analysis_attempt_id"] == "persisted-attempt"
@@ -63,7 +63,7 @@ def test_restart_replays_saved_job_without_new_upload_or_new_attempt(inference):
     loader.assert_not_called()
 
 
-def test_partial_replay_drains_accepted_job_and_preserves_rest_for_next_start(inference, monkeypatch):
+def test_partial_replay_preserves_unfinished_jobs_for_next_start(inference, monkeypatch, wait_for_analysis):
     paths, _, loader = inference
     first_path = save_queued_recording("first", "first-attempt")
     second_path = save_queued_recording("second", "second-attempt")
@@ -89,14 +89,16 @@ def test_partial_replay_drains_accepted_job_and_preserves_rest_for_next_start(in
         with TestClient(main.app):
             pytest.fail("Replay should fail")
     assert main.app.state.analysis_queue is None
-    assert get_recording(main.DB_PATH, "first")["status"] == "done"
+    # The first job may already have finished, or may still be durably queued.
+    assert get_recording(main.DB_PATH, "first")["status"] in ("done", "queued")
     row = get_recording(main.DB_PATH, "second")
     assert row["status"] == "queued"
     assert row["current_analysis_attempt_id"] == "second-attempt"
-    assert paths == [first_path]
+    assert paths in ([], [first_path])
     monkeypatch.setattr(main, "create_analysis_queue", factory)
     with TestClient(main.app):
-        pass
+        wait_for_analysis("first")
+        wait_for_analysis("second")
     assert paths == [first_path, second_path]
     assert get_recording(main.DB_PATH, "second")["last_completed_analysis_attempt_id"] == "second-attempt"
     loader.assert_not_called()
