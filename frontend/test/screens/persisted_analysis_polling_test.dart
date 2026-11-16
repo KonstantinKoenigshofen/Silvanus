@@ -97,16 +97,19 @@ void main() {
           );
           final retry = find.widgetWithText(
             OutlinedButton,
-            'Erneut analysieren',
+            'Analyse wiederholen',
           );
-          expect(tester.widget<OutlinedButton>(retry).onPressed, isNotNull);
+          expect(retry, terminal == 'failed' ? findsOneWidget : findsNothing);
           await _tick(tester, 6);
           expect(gets, 2);
           expect(posts, 0);
-          await tester.tap(retry);
-          await _flush(tester);
-          expect(posts, 1);
-          expect(tester.widget<OutlinedButton>(retry).onPressed, isNull);
+          if (terminal == 'failed') {
+            expect(tester.widget<OutlinedButton>(retry).onPressed, isNotNull);
+            await tester.tap(retry);
+            await _flush(tester);
+            expect(posts, 1);
+            expect(tester.widget<OutlinedButton>(retry).onPressed, isNull);
+          }
         });
       },
     );

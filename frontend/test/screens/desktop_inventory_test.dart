@@ -327,7 +327,7 @@ void main() {
       await _withItem(
         tester,
         _tile(
-          _recording('a', filename: filename),
+          _recording('a', status: 'failed', filename: filename),
           onResults: () => results++,
           onReanalyze: () => reanalyses++,
           onDelete: () => deletes++,
@@ -337,7 +337,7 @@ void main() {
           expect(tooltip, findsOneWidget);
           for (final label in [
             'Ergebnisse anzeigen',
-            'Erneut analysieren',
+            'Analyse wiederholen',
             'Löschen',
           ]) {
             final button = _action(label);
@@ -413,7 +413,10 @@ void main() {
           ),
           () async {
             expect(find.text('Analyse wird angefordert'), findsOneWidget);
-            expect(_action('Wird angefordert...'), findsOneWidget);
+            expect(
+              _action('Wird angefordert...'),
+              status == 'failed' ? findsOneWidget : findsNothing,
+            );
             final resultsButton = _action('Ergebnisse anzeigen');
             expect(
               tester.widget<OutlinedButton>(resultsButton).onPressed,
@@ -493,7 +496,7 @@ void main() {
       await _withItem(
         tester,
         _tile(
-          _recording('a'),
+          _recording('a', status: 'failed'),
           deleting: true,
           onResults: () {},
           onReanalyze: () {},
@@ -502,7 +505,7 @@ void main() {
         () async {
           for (final label in [
             'Ergebnisse anzeigen',
-            'Erneut analysieren',
+            'Analyse wiederholen',
             'Wird gelöscht...',
           ]) {
             final button = _action(label);
@@ -521,7 +524,11 @@ void main() {
       await _withItem(
         tester,
         _tile(
-          _recording('a', filename: 'Lange_Dateiinformation_Vogelstimmen.wav'),
+          _recording(
+            'a',
+            status: 'failed',
+            filename: 'Lange_Dateiinformation_Vogelstimmen.wav',
+          ),
           onResults: () {},
           onReanalyze: () {},
           onDelete: () {},
@@ -531,7 +538,7 @@ void main() {
           expect(find.text(_formattedUploadTime), findsOneWidget);
           for (final label in [
             'Ergebnisse anzeigen',
-            'Erneut analysieren',
+            'Analyse wiederholen',
             'Löschen',
           ]) {
             final button = _action(label);

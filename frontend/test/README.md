@@ -23,6 +23,12 @@ Neue Tests dem passenden Ordner zuordnen und ihre Dateien mit `_test.dart` beend
 
 ## Analyse-Polling und Folgeversuche
 
+`screens/analysis_retry_policy_test.dart` prüft die Bedienregel: Erststart bei
+`uploaded`, „Analyse wiederholen“ bei `failed`, kein Start bei `done`. Dazu gehören
+Doppelklicks und ein gespeicherter Callback, der nach dem erfolgreichen Abschluss
+erneut aufgerufen wird. Die Controller-Tests prüfen zusätzlich, dass ein bekannter
+Erfolg auch bei direktem Aufruf mit beiden Werten von `reanalyze` keinen POST sendet.
+
 `controllers/analysis_polling_controller_test.dart` und
 `screens/persisted_analysis_polling_test.dart` prüfen auch Folgeanalysen aus
 anderen Clients: Ein Versuch kann zwischen zwei Abfragen abgeschlossen und durch

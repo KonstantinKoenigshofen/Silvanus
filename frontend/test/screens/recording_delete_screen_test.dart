@@ -689,7 +689,7 @@ void main() {
       var deletes = 0;
       final client = MockClient((request) async {
         if (request.method == 'GET' && request.url.path == '/recordings') {
-          return _json(deletes == 0 ? [_row('target', 'done')] : []);
+          return _json(deletes == 0 ? [_row('target', 'failed')] : []);
         }
         if (request.method == 'DELETE' &&
             request.url.path == '/recordings/target') {
@@ -706,7 +706,7 @@ void main() {
           findsOneWidget,
         );
         expect(
-          _action('target', 'Erneut analysieren').hitTestable(),
+          _action('target', 'Analyse wiederholen').hitTestable(),
           findsOneWidget,
         );
         expect(tester.takeException(), isNull);

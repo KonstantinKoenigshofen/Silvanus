@@ -138,7 +138,7 @@ def test_fail_unknown_recording_returns_false(tmp_path):
     assert fail_recording_analysis(db_path, "unknown-recording", "attempt-2") is False
 
 
-@pytest.mark.parametrize("initial_status", ["done", "failed"])
+@pytest.mark.parametrize("initial_status", ["failed"])
 def test_request_recording_for_reanalysis(tmp_path, initial_status):
     db_path = tmp_path / "silvanus-test.db"
     insert_recording_with_status(db_path, "recording-123", initial_status)
@@ -159,7 +159,7 @@ def test_request_recording_for_reanalysis(tmp_path, initial_status):
     assert claim_queued_analysis(db_path, "recording-123", "attempt-2") is True
 
 
-@pytest.mark.parametrize("initial_status", ["uploaded", "queued", "processing"])
+@pytest.mark.parametrize("initial_status", ["uploaded", "done", "queued", "processing"])
 def test_reanalysis_rejects_invalid_initial_status(tmp_path, initial_status):
     db_path = tmp_path / "silvanus-test.db"
     insert_recording_with_status(db_path, "recording-123", initial_status)
@@ -174,11 +174,11 @@ def test_reanalysis_rejects_invalid_initial_status(tmp_path, initial_status):
 
 def test_reanalysis_cannot_be_requested_twice(tmp_path):
     db_path = tmp_path / "silvanus-test.db"
-    insert_recording_with_status(db_path, "recording-123", "done")
+    insert_recording_with_status(db_path, "recording-123", "failed")
 
     assert request_recording_analysis(
         db_path, "recording-123", "attempt-2", reanalyze=True
-    ) == "done"
+    ) == "failed"
     assert request_recording_analysis(
         db_path, "recording-123", "attempt-3", reanalyze=True
     ) is None

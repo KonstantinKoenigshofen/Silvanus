@@ -257,7 +257,7 @@ def test_worker_rejects_already_processing_recording(tmp_path):
 
 
 
-def test_worker_reanalyzes_completed_recording(tmp_path):
+def test_worker_retries_failed_legacy_recording_with_previous_results(tmp_path):
     # Arrange
     db_path = tmp_path / "silvanus-test.db"
     initialize_database(db_path)
@@ -265,7 +265,7 @@ def test_worker_reanalyzes_completed_recording(tmp_path):
     recording_id = "recording-123"
     old_timestamp = "2020-01-01T12:00:00+00:00"
 
-    # Aufnahme wurde früher bereits erfolgreich analysiert
+    # Altbestand: frühere Ergebnisse bei inzwischen fehlgeschlagenem Versuch.
     with sqlite3.connect(db_path) as connection:
         connection.execute(
             """
@@ -283,7 +283,7 @@ def test_worker_reanalyzes_completed_recording(tmp_path):
                 recording_id,
                 "birds.wav",
                 "data/recordings/birds.wav",
-                "done",
+                "failed",
                 "2020-01-01T10:00:00+00:00",
                 old_timestamp,
             ),
@@ -479,7 +479,7 @@ def test_failed_reanalysis_preserves_previous_results(tmp_path):
                 recording_id,
                 "birds.wav",
                 "data/recordings/birds.wav",
-                "done",
+                "failed",
                 "2026-10-18T10:00:00+00:00",
                 old_timestamp,
             ),
@@ -563,7 +563,7 @@ def test_stale_worker_cannot_complete_or_fail_a_newer_attempt(tmp_path, inferenc
             (id, filename, file_path, status, uploaded_at,
              last_successful_analysis_at, last_completed_analysis_attempt_id)
             VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (recording_id, "birds.wav", "birds.wav", "done",
+            (recording_id, "birds.wav", "birds.wav", "failed",
              "2026-10-20T10:00:00+00:00", "2026-10-20T11:00:00+00:00", "attempt-old"),
         )
     previous_detection = {

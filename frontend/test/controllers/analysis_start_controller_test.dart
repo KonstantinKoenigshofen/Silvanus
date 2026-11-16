@@ -132,6 +132,28 @@ void main() {
 
   tearDown(() => harness.close());
 
+  for (final reanalyze in [false, true]) {
+    test(
+      'erfolgreiche Aufnahme sendet keinen neuen POST (retry: $reanalyze)',
+      () async {
+        final loaded = controller.load();
+        harness.recordingsApi.gets.last.complete([
+          Recording.fromJson({'id': 'a', 'status': 'done'}),
+        ]);
+        await loaded;
+        final pending = controller.startAnalysis('a', reanalyze: reanalyze);
+        // Auch gegen die alte Implementierung beendet sich dieser rote Test sauber.
+        for (final call in harness.analysisApi.calls) {
+          call.response.complete('unexpected');
+        }
+        expect(await pending, isNull);
+        expect(harness.analysisApi.calls, isEmpty);
+        expect(controller.isStartingAnalysis('a'), isFalse);
+        expect(controller.isAnalysisPending('a'), isFalse);
+      },
+    );
+  }
+
   test(
     'fehlende Analyse-API startet weder Auftrag noch Benachrichtigung',
     () async {

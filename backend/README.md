@@ -182,6 +182,25 @@ nächsten Backendstart wieder aufgenommen. Abgebrochene laufende Analysen könne
 in der Oberfläche erneut gestartet werden. Unter Windows umfasst der Abbruch
 über ein Job Object auch die intern von BirdNET gestarteten Prozesse.
 
+## Analyse starten und Fehler wiederholen
+
+Neue Uploads werden automatisch zur Analyse eingereiht. Eine noch nicht
+analysierte Aufnahme (`uploaded`) kann mit „Analyse starten“ angefordert werden.
+Bei `failed` bietet die Oberfläche „Analyse wiederholen“ an; bei `done` bleiben
+Ergebnisse und Löschen verfügbar, aber kein weiterer Analysestart.
+
+Die Regel gilt auch für direkte Aufrufe von `POST /recordings/{id}/analyze`:
+`reanalyze: false` ist nur bei `uploaded` erlaubt, `reanalyze: true` nur bei
+`failed`. Erfolgreiche Aufnahmen sowie wartende oder laufende Aufträge werden mit
+HTTP 409 abgelehnt. Zusätzlich zur API-Prüfung erfolgt die Entscheidung atomar
+in der Datenbank, damit ein veralteter Vorababruf keinen erfolgreichen Stand
+erneut freigibt. Ablehnungen verändern weder Ergebnisse noch Analyse-Metadaten.
+
+Fehlgeschlagene Datensätze aus älteren Versionen können noch Ergebnisse eines
+früheren Erfolgs enthalten. Diese bleiben bis zum erfolgreichen Abschluss der
+Wiederholung erhalten. Bereits gespeicherte wartende Aufträge werden beim
+Backendstart weiterhin aufgenommen.
+
 ## Automatische Prüfung
 
 Nach Installation von `requirements-dev.txt`, weiterhin aus `backend`:

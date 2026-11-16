@@ -19,6 +19,12 @@ prüft Konfiguration und die gemeinsame Pfadprüfung für Analyse und Löschen.
 
 `conftest.py` bleibt direkt in `tests/`. Seine automatisch verwendete Fixture stellt für jeden Test temporäre Datenbank- und Aufnahmeverzeichnisse bereit und gilt auch für die Unterordner.
 
+`api/test_analysis_retry_policy.py` prüft die Ablehnung neuer Analyseaufträge für
+erfolgreiche Aufnahmen: über HTTP, direkt im Repository und bei einem veralteten
+API-Vorababruf. Ergebnisse und Metadaten müssen unverändert bleiben. Fehlgeschlagene
+Aufträge bleiben wiederholbar; Worker- und Wiederherstellungstests berücksichtigen
+auch Altbestände mit Ergebnissen eines früheren Erfolgs.
+
 Zuerst die Entwicklungsabhängigkeiten gemäß [Backend-Anleitung](../README.md)
 installieren. Alle Befehle im Backend-Verzeichnis ausführen:
 

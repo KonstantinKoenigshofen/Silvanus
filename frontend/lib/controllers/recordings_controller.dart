@@ -137,6 +137,7 @@ class RecordingsController extends ChangeNotifier {
     if (_disposed ||
         analysisApi == null ||
         isDeleted(recordingId) ||
+        recordingById(recordingId)?.status == RecordingStatus.done ||
         isStartingAnalysis(recordingId) ||
         isAnalysisPending(recordingId) ||
         isDeleting(recordingId)) {

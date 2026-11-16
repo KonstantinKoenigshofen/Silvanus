@@ -89,7 +89,7 @@ def test_second_request_is_rejected_without_relying_on_ram_queue(queue):
     assert single["current_analysis_attempt_id"] == first.json()["analysis_attempt_id"]
 
 
-@pytest.mark.parametrize("previous", ["uploaded", "done", "failed"])
+@pytest.mark.parametrize("previous", ["uploaded", "failed"])
 def test_failed_ram_submission_restores_previous_state(previous, queue):
     add_recording("one", previous)
 
