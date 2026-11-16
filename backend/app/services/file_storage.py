@@ -1,6 +1,7 @@
 
 from pathlib import Path
 from typing import BinaryIO
+from app.storage_paths import recording_file_name
 
 
 class FileTooLargeError(ValueError):
@@ -18,7 +19,7 @@ def save_recording(
 
     upload_dir.mkdir(parents=True, exist_ok=True)
 
-    file_path = upload_dir / f"{recording_id}.wav"
+    file_path = upload_dir / recording_file_name(recording_id)
 
     audio_stream.seek(0)
 

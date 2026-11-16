@@ -6,6 +6,8 @@ from uuid import uuid4
 from fastapi import FastAPI, File, HTTPException, UploadFile, Request, Response, status
 from pydantic import BaseModel
 from contextlib import asynccontextmanager
+from app.storage_paths import StoragePaths
+from app.repositories.recording_path_migration import migrate_recording_paths
 
 from app.api.chat import router as chat_router
 from app.services.agent_factory import create_agent_service
@@ -66,6 +68,7 @@ def create_analysis_queue() -> AnalysisQueue:
     analysis_service = RecordingAnalysisService(
         birdnet_service=birdnet_service,
         db_path=DB_PATH,
+        upload_dir=UPLOAD_DIR,
     )
 
     # SQLite-Transaktionen werden niemals durch Prozessabbruch unterbrochen.
@@ -88,6 +91,7 @@ async def lifespan(app: FastAPI):
         release_after=lambda: analysis_queue.shutdown_barrier if analysis_queue else None,
     ):
         initialize_database(DB_PATH)
+        migrate_recording_paths(DB_PATH, UPLOAD_DIR)
         recover_recording_deletions(DB_PATH, UPLOAD_DIR)
         queued_jobs = recover_analysis_jobs(DB_PATH)
         analysis_queue = create_analysis_queue()
@@ -114,8 +118,9 @@ app = FastAPI(lifespan=lifespan, title="Silvanus API")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-UPLOAD_DIR = PROJECT_ROOT / "data" / "recordings"
-DB_PATH = PROJECT_ROOT / "data" / "silvanus.db"
+STORAGE_PATHS = StoragePaths.from_environment(PROJECT_ROOT)
+UPLOAD_DIR = STORAGE_PATHS.upload_dir
+DB_PATH = STORAGE_PATHS.db_path
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
@@ -209,7 +214,7 @@ def upload_recording(request: Request, file: UploadFile = File(...)):
             db_path=DB_PATH,
             recording_id=recording_id,
             filename=file.filename,
-            file_path=file_path,
+            file_path=Path(file_path.name),
         )
 
     except Exception:

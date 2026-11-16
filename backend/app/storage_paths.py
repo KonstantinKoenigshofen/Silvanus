@@ -1,0 +1,64 @@
+"""Storage configuration and the shared recording filename contract."""
+from dataclasses import dataclass
+import os
+from pathlib import Path, PurePosixPath, PureWindowsPath
+import re
+import stat
+
+
+@dataclass(frozen=True)
+class StoragePaths:
+    data_dir: Path
+
+    @classmethod
+    def from_environment(cls, project_root: Path):
+        configured = os.environ.get("SILVANUS_DATA_DIR")
+        if configured is None:
+            return cls(project_root.resolve() / "data")
+        if not configured.strip():
+            raise ValueError("SILVANUS_DATA_DIR darf nicht leer sein")
+        directory = Path(configured).expanduser()
+        if not directory.is_absolute():
+            raise ValueError("SILVANUS_DATA_DIR muss ein absoluter Pfad sein")
+        return cls(directory.resolve())
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "silvanus.db"
+
+    @property
+    def upload_dir(self) -> Path:
+        return self.data_dir / "recordings"
+
+
+def recording_file_name(recording_id: str) -> str:
+    if not isinstance(recording_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", recording_id):
+        raise ValueError("Die Aufnahme-ID ist für den Dateispeicher nicht zulässig.")
+    return f"{recording_id}.wav"
+
+
+def contains_parent_reference(value: str) -> bool:
+    return any(".." in kind(value).parts for kind in (PurePosixPath, PureWindowsPath))
+
+
+def resolve_recording_path(upload_dir: Path, recording_id: str, stored_path: str) -> Path:
+    """Resolve only this recording in the configured directory, never the CWD.
+
+    Current-directory absolute paths remain readable for old data until the
+    startup migration. Relocated absolute paths must be migrated first.
+    """
+    name = recording_file_name(recording_id)
+    expected = Path(upload_dir).resolve() / name
+    if not isinstance(stored_path, str) or contains_parent_reference(stored_path):
+        raise ValueError("Der gespeicherte Audiopfad ist ungültig.")
+    stored = Path(stored_path)
+    if stored_path != name and not (stored.is_absolute() and stored == expected):
+        raise ValueError("Die Audiodatei liegt nicht am erwarteten Speicherort.")
+    # Do not resolve the file itself: that would follow symlinks outside storage.
+    try:
+        mode = expected.lstat().st_mode
+    except FileNotFoundError:
+        return expected
+    if not stat.S_ISREG(mode):
+        raise ValueError("Am Speicherort liegt keine reguläre Audiodatei.")
+    return expected

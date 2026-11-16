@@ -1,12 +1,12 @@
 """Löscht Aufnahme und Ergebnisse mit wiederherstellbarer Dateiverschiebung."""
 import logging
-import re
 import sqlite3
 import stat
 from contextlib import closing
 from pathlib import Path
 
 from app.repositories.recording_repository import initialize_database
+from app.storage_paths import recording_file_name, resolve_recording_path
 
 
 logger = logging.getLogger(__name__)
@@ -26,11 +26,13 @@ class RecordingDeletionError(RuntimeError):
 
 
 def _managed_paths(upload_dir: Path, recording_id: str) -> tuple[Path, Path]:
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", recording_id):
-        raise RecordingDeletionConflict("Die Aufnahme-ID ist für den Dateispeicher nicht zulässig.")
+    try:
+        name = recording_file_name(recording_id)
+    except ValueError as exc:
+        raise RecordingDeletionConflict(str(exc)) from exc
     directory = Path(upload_dir).resolve()
     return (
-        directory / f"{recording_id}.wav",
+        directory / name,
         directory / f"{_STAGE_PREFIX}{recording_id}.wav",
     )
 
@@ -48,14 +50,9 @@ def _regular_or_missing(path: Path) -> bool:
 
 def _validate_stored_path(stored_path: str, expected: Path) -> None:
     try:
-        matches = Path(stored_path).resolve(strict=False) == expected
+        resolve_recording_path(expected.parent, expected.stem, stored_path)
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         raise RecordingDeletionConflict("Der gespeicherte Audiopfad ist ungültig.") from exc
-    if not matches:
-        raise RecordingDeletionConflict(
-            "Die Audiodatei liegt nicht am erwarteten Speicherort. "
-            "Die Aufnahme wurde nicht gelöscht."
-        )
 
 
 def _cleanup_stage(stage: Path, recording_id: str) -> None:

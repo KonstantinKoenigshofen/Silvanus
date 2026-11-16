@@ -22,6 +22,7 @@ def test_factory_builds_queue_without_loading_birdnet(tmp_path, monkeypatch):
     service = queue.worker.analysis_service
     assert isinstance(service, RecordingAnalysisService)
     assert service.db_path == db_path
+    assert service.upload_dir == main.UPLOAD_DIR
     assert isinstance(service.birdnet_service, ProcessBirdNETService)
     assert service.birdnet_service.process_id is None
     model_loader.assert_not_called()
