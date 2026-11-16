@@ -7,17 +7,20 @@ Die Ordner richten sich nach dem hauptsächlich geprüften Baustein:
 - `services/`: Analyse-, BirdNET-, Gemini- und Agentendienste sowie Lesewerkzeuge.
 - `workers/`: Warteschlange, Hintergrundverarbeitung und Analyseversuche.
 - `integration/`: Zusammenspiel mehrerer Bausteine, Start/Stop, Upload, Löschung und Wiederherstellung.
+- `setup/`: Python-Referenz, vollständige Paketlisten und importierbare Audio-Laufzeit.
 
 Ein Service-Test kann dabei beispielsweise SQLite verwenden. Die Einteilung beschreibt den geprüften Gegenstand; sie ist keine strikte Aufteilung in Unit- und Integrationstests.
 
 `conftest.py` bleibt direkt in `tests/`. Seine automatisch verwendete Fixture stellt für jeden Test temporäre Datenbank- und Aufnahmeverzeichnisse bereit und gilt auch für die Unterordner.
 
-Alle Befehle im Backend-Verzeichnis mit der eingerichteten Python-Umgebung ausführen:
+Zuerst die Entwicklungsabhängigkeiten gemäß [Backend-Anleitung](../README.md)
+installieren. Alle Befehle im Backend-Verzeichnis ausführen:
 
 ```powershell
-python -m pytest -q -rs
-python -m pytest tests/api -q
-python -m pytest tests/services/test_gemini_model.py -q
+.\.venv\Scripts\python.exe -m pytest tests -q -rs
+.\.venv\Scripts\python.exe -m pytest tests/api -q
+.\.venv\Scripts\python.exe -m pytest tests/services/test_gemini_model.py -q
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests/setup -v
 ```
 
 Neue Tests dem passenden Ordner zuordnen. Die bisherigen Dateinamen sind erhalten; mit der aktuellen pytest-Importweise sollen Dateinamen projektweit eindeutig bleiben. Die Tests verwenden simulierte Modellantworten und temporäre Daten.

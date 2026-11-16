@@ -14,6 +14,12 @@ Silvanus ist der Prototyp eines Naturschutz-KI-Agenten. Langfristig soll er Foto
 | **Hintergrundverarbeitung** | Eine **Warteschlange mit Python-Worker** verarbeitet Audioanalysen unabhängig vom jeweiligen HTTP-Aufruf. |
 
 
+## Entwicklung
+
+Die [Backend-Anleitung](backend/README.md) beschreibt die festgelegte
+Python-Umgebung, vollständige Installation, Gemini-Konfiguration, Backendstart
+und Tests. Für die Entwicklung aus einem frischen Checkout dort beginnen.
+
 ## Videodemo
 https://github.com/user-attachments/assets/00d95e2f-8dc5-4a5e-a6b9-3f61a18b27d9
 
