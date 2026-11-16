@@ -59,8 +59,8 @@ Invoke-RestMethod http://127.0.0.1:8000/health
 
 Erwartet wird `status: ok`. Die API-Beschreibung ist unter
 <http://127.0.0.1:8000/docs> erreichbar. Das Backend unterstützt für eine
-Datenbank genau eine laufende Instanz. Beenden mit `Strg+C`; derzeit werden
-ausstehende Analysen zuvor abgearbeitet.
+Datenbank genau eine laufende Instanz. Beenden mit `Strg+C`; wartende Analysen
+bleiben gespeichert und werden beim nächsten Start erneut eingereiht.
 
 Die Datenbank liegt unter `data/silvanus.db`, die Audiodateien unter
 `data/recordings/`, jeweils relativ zum **Repository-Hauptordner**. Sie werden
@@ -105,6 +105,41 @@ ausführen:
 ```
 
 Dieser manuelle Test lädt das echte Modell und führt eine echte Analyse aus.
+Er prüft den BirdNET-Adapter direkt; die Prozessisolation und das Zeitlimit der
+Backend-Warteschlange werden dabei nicht verwendet.
+
+## Analysezeitlimit und Herunterfahren
+
+Das Backend führt BirdNET in einem separaten Prozess aus. Das geladene Modell
+wird für weitere Aufträge wiederverwendet. Hängt die Inferenz oder stürzt der
+Prozess ab, wird der Prozessbaum aufgeräumt; der nächste Auftrag bekommt einen
+neuen Prozess. SQLite-Zugriffe und Ergebnistransaktionen bleiben im Backend.
+
+Pro Aufnahme gilt standardmäßig ein Zeitlimit von **600 Sekunden**. Es umfasst
+auch den ersten Modellabruf, das Laden und die Ergebnisaufbereitung. Für langsamere
+Rechner oder Downloads vor dem Backendstart beispielsweise setzen:
+
+```powershell
+$env:SILVANUS_ANALYSIS_TIMEOUT_SECONDS = "1200"
+```
+
+Erlaubt sind positive, endliche Sekundenwerte. Ungültige Werte verhindern den
+Backendstart. Ein Timeout oder Prozessfehler setzt den betroffenen Analyseversuch
+auf `failed`; frühere erfolgreiche Ergebnisse bleiben erhalten. Danach wird der
+nächste wartende Auftrag verarbeitet. Fehlerursachen stehen im Backend-Log.
+
+Beim Herunterfahren werden keine weiteren wartenden Aufträge gestartet. Der
+bereits übernommene Auftrag erhält **zwei Sekunden** zum Abschließen. Danach wird
+die Inferenz einschließlich ihrer Kindprozesse abgebrochen und der laufende
+Versuch als fehlgeschlagen abgeschlossen. Der Backend-Worker erhält anschließend
+höchstens **zehn Sekunden** für seine Rückkehr und die Statusspeicherung. Ein
+weiterhin blockierter Worker wird als Shutdown-Fehler gemeldet; die Instanzsperre
+bleibt bis zu seinem tatsächlichen Ende und dem Aufräumen erhalten.
+
+Wartende Aufträge behalten `queued` und ihre Analysekennung. Sie werden beim
+nächsten Backendstart wieder aufgenommen. Abgebrochene laufende Analysen können
+in der Oberfläche erneut gestartet werden. Unter Windows umfasst der Abbruch
+über ein Job Object auch die intern von BirdNET gestarteten Prozesse.
 
 ## Automatische Prüfung
 
@@ -121,6 +156,9 @@ Abhängigkeiten, Anwendungsimporte und das Laden der Audio-Bibliotheken. Die
 benötigen weder Gemini-Schlüssel noch Modell-Downloads. Symlink-Tests können
 unter Windows ohne entsprechende Berechtigung übersprungen werden. Details zur
 Testsuite stehen in [tests/README.md](tests/README.md).
+Die Prozess-Tests starten echte Python-Kindprozesse mit simulierter Inferenz,
+prüfen Timeout/Abbruch einschließlich weiterer Kindprozesse und testen die
+Wiederaufnahme wartender Aufträge aus SQLite.
 
 ## Abhängigkeiten aktualisieren
 

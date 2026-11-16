@@ -1,4 +1,5 @@
 
+import os
 from pathlib import Path
 from uuid import uuid4
 
@@ -48,75 +49,44 @@ from app.services.recording_deletion_service import (
     RecordingDeletionError,
 )
 
-from app.services.birdnet_model_provider import BirdNETModelProvider
-from app.services.birdnet_service import BirdNETService
+from app.services.process_birdnet_service import ProcessBirdNETService
 from app.services.recording_analysis_service import RecordingAnalysisService
 from app.workers.analysis_worker import AnalysisWorker
 from app.workers.analysis_queue import AnalysisQueue
 
 
 
-def load_birdnet_model():
-    """Lädt das echte BirdNET-Modell bei Bedarf."""
-    import birdnet
-
-    return birdnet.load(
-        "acoustic",
-        "2.4",
-        "tf",
-        library="litert",
-    )
-
-
-class LazyBirdNETModel:
-    """Lädt das Modell erst beim ersten predict()-Aufruf."""
-
-    def __init__(self, provider: BirdNETModelProvider):
-        self._provider = provider
-
-    def predict(self, *args, **kwargs):
-        model = self._provider.get_model()
-        return model.predict(*args, **kwargs)
-
-
 def create_analysis_queue() -> AnalysisQueue:
-    """Verbindet alle Komponenten der Analysepipeline."""
-
-    # 1. Modell-Provider mit Lazy Loading
-    model_provider = BirdNETModelProvider(
-        loader=load_birdnet_model,
+    """Isoliert die Inferenz; Status und Ergebnistransaktionen bleiben hier."""
+    birdnet_service = ProcessBirdNETService(
+        timeout_seconds=float(os.environ.get("SILVANUS_ANALYSIS_TIMEOUT_SECONDS", "600")),
     )
 
-    # 2. Adapter lädt das Modell erst bei predict()
-    lazy_model = LazyBirdNETModel(
-        provider=model_provider,
-    )
-
-    # 3. BirdNET-Service
-    birdnet_service = BirdNETService(
-        model=lazy_model,
-    )
-
-    # 4. Aufnahme-ID -> Audiodatei -> BirdNET
+    # Aufnahme-ID -> Audiodatei -> isolierte BirdNET-Inferenz
     analysis_service = RecordingAnalysisService(
         birdnet_service=birdnet_service,
         db_path=DB_PATH,
     )
 
-    # 5. Status und Ergebnis-Speicherung
+    # SQLite-Transaktionen werden niemals durch Prozessabbruch unterbrochen.
     worker = AnalysisWorker(
         analysis_service=analysis_service,
         db_path=DB_PATH,
     )
 
-    # 6. Hintergrundwarteschlange
-    return AnalysisQueue(worker=worker)
+    return AnalysisQueue(
+        worker=worker, cancel=birdnet_service.cancel, close=birdnet_service.close,
+    )
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Bereitet gespeicherte Aufträge vor und verwaltet den Worker."""
-    with backend_instance_lock(DB_PATH):
+    analysis_queue = None
+    with backend_instance_lock(
+        DB_PATH,
+        release_after=lambda: analysis_queue.shutdown_barrier if analysis_queue else None,
+    ):
         initialize_database(DB_PATH)
         recover_recording_deletions(DB_PATH, UPLOAD_DIR)
         queued_jobs = recover_analysis_jobs(DB_PATH)

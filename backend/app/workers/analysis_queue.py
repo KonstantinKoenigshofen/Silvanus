@@ -1,4 +1,5 @@
 import logging
+import math
 from queue import Queue
 from threading import Lock, Thread
 
@@ -7,16 +8,40 @@ logger = logging.getLogger(__name__)
 
 
 class AnalysisQueue:
-    def __init__(self, worker):
+    def __init__(self, worker, *, cancel=None, close=None,
+                 shutdown_grace_seconds=2.0, shutdown_timeout_seconds=10.0):
+        for value in (shutdown_grace_seconds, shutdown_timeout_seconds):
+            if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
+                raise ValueError("Shutdown-Zeitlimits müssen endlich und positiv sein")
         self.worker = worker
+        self._cancel = cancel or (lambda: None)
+        self._close = close or (lambda: None)
+        self._shutdown_grace = shutdown_grace_seconds
+        self._shutdown_timeout = shutdown_timeout_seconds
         self._tasks: Queue[tuple[str, str] | None] = Queue()
         self._thread: Thread | None = None
         self._pending_ids: set[str] = set()
         self._pending_lock = Lock()
         self._stopping = False
+        self._stop_lock = Lock()
+        self._cleanup_thread: Thread | None = None
+
+    @property
+    def shutdown_barrier(self):
+        """Keep the database instance lock until any late writer has exited."""
+        return self._cleanup_thread or self._thread
+
+    def _finish_late_shutdown(self, thread):
+        thread.join()
+        try:
+            self._close()
+        except Exception:
+            logger.exception("Aufräumen nach verspätetem Worker-Ende fehlgeschlagen")
 
     def start(self) -> None:
         with self._pending_lock:
+            if self._stopping:
+                raise RuntimeError("Eine gestoppte Queue darf nicht neu gestartet werden")
             if self._thread is not None:
                 return
             self._stopping = False
@@ -46,6 +71,10 @@ class AnalysisQueue:
                 if task is None:
                     return
                 recording_id, analysis_attempt_id = task
+                with self._pending_lock:
+                    if self._stopping:
+                        # The durable job stays queued for the next backend start.
+                        return
                 try:
                     self.worker.process_recording(
                         recording_id,
@@ -60,14 +89,28 @@ class AnalysisQueue:
                 self._tasks.task_done()
 
     def stop(self) -> None:
-        with self._pending_lock:
-            thread = self._thread
-            if thread is None:
-                return
-            if not self._stopping:
-                self._stopping = True
-                self._tasks.put(None)
-        thread.join()
-        with self._pending_lock:
-            if self._thread is thread:
+        with self._stop_lock:
+            with self._pending_lock:
+                thread = self._thread
+                if thread is None:
+                    return
+                if not self._stopping:
+                    self._stopping = True
+                    self._tasks.put(None)
+            thread.join(timeout=self._shutdown_grace)
+            if thread.is_alive():
+                self._cancel()
+                thread.join(timeout=self._shutdown_timeout)
+            if thread.is_alive():
+                if self._cleanup_thread is None:
+                    self._cleanup_thread = Thread(
+                        target=self._finish_late_shutdown, args=(thread,),
+                        name="silvanus-shutdown-cleanup", daemon=True,
+                    )
+                    self._cleanup_thread.start()
+                raise RuntimeError("Analyseworker konnte nicht rechtzeitig beendet werden")
+            self._close()
+            with self._pending_lock:
                 self._thread = None
+                self._pending_ids.clear()
+                self._tasks = Queue()

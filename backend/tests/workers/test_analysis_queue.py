@@ -57,6 +57,7 @@ def test_queue_processes_multiple_recordings_in_fifo_order():
     release_first = Event()
 
     processed = []
+    all_processed = Event()
 
     def fake_processing(recording_id, *, analysis_attempt_id):
         # Ersten Auftrag absichtlich blockieren
@@ -69,6 +70,8 @@ def test_queue_processes_multiple_recordings_in_fifo_order():
                 )
 
         processed.append((recording_id, analysis_attempt_id))
+        if recording_id == "recording-c":
+            all_processed.set()
 
     worker = Mock()
     worker.process_recording.side_effect = fake_processing
@@ -90,6 +93,8 @@ def test_queue_processes_multiple_recordings_in_fifo_order():
 
         # A blockiert noch: Kein Auftrag ist fertig
         assert processed == []
+        release_first.set()
+        assert all_processed.wait(3)
 
     finally:
         # Aufnahme A freigeben und Queue beenden
@@ -113,6 +118,7 @@ def test_queue_rejects_duplicate_recordings():
     release_first = Event()
 
     processed = []
+    all_processed = Event()
 
     def fake_processing(recording_id, *, analysis_attempt_id):
         if recording_id == "recording-a":
@@ -125,6 +131,8 @@ def test_queue_rejects_duplicate_recordings():
                 )
 
         processed.append((recording_id, analysis_attempt_id))
+        if recording_id == "recording-b":
+            all_processed.set()
 
     worker = Mock()
     worker.process_recording.side_effect = fake_processing
@@ -147,6 +155,8 @@ def test_queue_rejects_duplicate_recordings():
 
         # 4. B wartet bereits -> Duplikat ablehnen
         assert queue.submit('recording-b', analysis_attempt_id='attempt-b') is False
+        release_first.set()
+        assert all_processed.wait(3)
 
     finally:
         # Blockierte Analyse freigeben
@@ -293,98 +303,45 @@ def test_queue_rejects_submissions_during_shutdown(monkeypatch):
     worker.process_recording.assert_called_once_with('recording-a', analysis_attempt_id='attempt-a')
 
 
-def test_queue_stop_waits_for_pending_recordings():
-    # Arrange
-    first_started = Event()
-    release_first = Event()
+def test_queue_stop_finishes_current_job_during_grace_but_leaves_pending_jobs(monkeypatch):
+    entered, release, stopping = Event(), Event(), Event()
+    processed = []
+    cancel = Mock()
 
-    second_started = Event()
-    release_second = Event()
-
-    stop_finished = Event()
-    completed = []
-
-    def fake_processing(recording_id, *, analysis_attempt_id):
-        if recording_id == "recording-a":
-            first_started.set()
-
-            if not release_first.wait(timeout=5):
-                raise TimeoutError("Aufnahme A blockiert")
-
-        elif recording_id == "recording-b":
-            second_started.set()
-
-            if not release_second.wait(timeout=5):
-                raise TimeoutError("Aufnahme B blockiert")
-
-        completed.append(recording_id)
+    def process(recording_id, **kwargs):
+        entered.set()
+        assert release.wait(5)
+        processed.append(recording_id)
 
     worker = Mock()
-    worker.process_recording.side_effect = fake_processing
+    worker.process_recording.side_effect = process
+    queue = AnalysisQueue(worker, cancel=cancel, shutdown_grace_seconds=2)
+    original_put = queue._tasks.put
 
-    queue = AnalysisQueue(worker=worker)
+    def put(task):
+        original_put(task)
+        if task is None:
+            stopping.set()
+
+    monkeypatch.setattr(queue._tasks, "put", put)
     queue.start()
-
-    def stop_queue():
-        queue.stop()
-        stop_finished.set()
-
-    stopping_thread = Thread(
-        target=stop_queue,
-        daemon=True,
-    )
-
+    thread = Thread(target=queue.stop)
     try:
-        # 1. Aufnahme A starten
-        assert queue.submit('recording-a', analysis_attempt_id='attempt-a') is True
-        assert first_started.wait(timeout=5)
-
-        # 2. Aufnahme B wartet hinter A
-        assert queue.submit('recording-b', analysis_attempt_id='attempt-b') is True
-
-        # 3. Herunterfahren parallel anfordern
-        stopping_thread.start()
-
-        # 4. Aufnahme A abschließen
-        release_first.set()
-
-        # 5. Aufnahme B muss noch verarbeitet werden
-        assert second_started.wait(timeout=5)
-
-        # 6. B ist blockiert:
-        # stop() darf noch NICHT fertig sein
-        assert not stop_finished.is_set()
-
-        # 7. Auch B abschließen
-        release_second.set()
-
-        # 8. Erst jetzt darf stop() zurückkehren
-        assert stop_finished.wait(timeout=5)
-
+        queue.submit("a", analysis_attempt_id="a1")
+        assert entered.wait(2)
+        queue.submit("b", analysis_attempt_id="b1")
+        thread.start()
+        assert stopping.wait(2)
+        release.set()
+        thread.join(timeout=3)
+        assert not thread.is_alive()
+        assert processed == ["a"]
+        cancel.assert_not_called()
     finally:
-        # Bei Testfehlern blockierte Threads freigeben
-        release_first.set()
-        release_second.set()
-
-        if stopping_thread.ident is not None:
-            stopping_thread.join(timeout=5)
-        else:
-            queue.stop()
-
-    # Assert: Beide Aufnahmen vollständig verarbeitet
-    assert completed == [
-        "recording-a",
-        "recording-b",
-    ]
-
-    assert worker.process_recording.call_count == 2
-    assert not stopping_thread.is_alive()
-
-    # Nach dem Stoppen dürfen keine neuen
-    # Aufträge mehr angenommen werden
-    with pytest.raises(RuntimeError):
-        queue.submit('recording-c', analysis_attempt_id='attempt-c')
-
+        release.set()
+        if thread.ident is not None:
+            thread.join(timeout=5)
+        queue.stop()
 
 
 def test_queue_forwards_analysis_attempt_id_to_worker():

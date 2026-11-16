@@ -116,7 +116,7 @@ def test_database_failure_removes_file_and_does_not_enqueue(mock_queue, monkeypa
     assert list(main.UPLOAD_DIR.glob("*.wav")) == []
 
 
-def test_upload_automatically_processes_and_saves_results(monkeypatch):
+def test_upload_automatically_processes_and_saves_results(monkeypatch, wait_for_analysis):
     expected_detections = [{
         "species_name": "Erithacus rubecula_European Robin",
         "start_seconds": 0.0,
@@ -129,17 +129,18 @@ def test_upload_automatically_processes_and_saves_results(monkeypatch):
         analyzed_paths.append(audio_path)
         return expected_detections
 
-    monkeypatch.setattr(main.BirdNETService, "analyze", analyze)
+    monkeypatch.setattr(main.ProcessBirdNETService, "analyze", analyze)
     loader = Mock(side_effect=AssertionError("Real BirdNET must not load"))
-    monkeypatch.setattr(main, "load_birdnet_model", loader)
+    monkeypatch.setattr(main.ProcessBirdNETService, "_start", loader)
 
     with TestClient(main.app) as client:
         response = upload(client)
         assert response.status_code == 201
         data = response.json()
         assert data["analysis_status"] == "queued"
+        wait_for_analysis(data["id"])
 
-    # Leaving the context drains the real queue before stopping it.
+    # Completion is awaited explicitly before stopping the application.
     recording = get_recording(main.DB_PATH, data["id"])
     assert recording["status"] == "done"
     assert recording["last_completed_analysis_attempt_id"] == data["analysis_attempt_id"]

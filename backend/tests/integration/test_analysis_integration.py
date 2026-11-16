@@ -18,6 +18,7 @@ from app.repositories.detection_repository import (
 def test_http_analysis_processes_recording_and_saves_results(
     tmp_path,
     monkeypatch,
+    wait_for_analysis,
 ):
     # Arrange: Echte, isolierte SQLite-Datenbank
     db_path = tmp_path / "ecosense-test.db"
@@ -72,7 +73,7 @@ def test_http_analysis_processes_recording_and_saves_results(
         return expected_detections
 
     monkeypatch.setattr(
-        main.BirdNETService,
+        main.ProcessBirdNETService,
         "analyze",
         fake_birdnet_analyze,
     )
@@ -85,8 +86,8 @@ def test_http_analysis_processes_recording_and_saves_results(
     )
 
     monkeypatch.setattr(
-        main,
-        "load_birdnet_model",
+        main.ProcessBirdNETService,
+        "_start",
         model_loader,
     )
 
@@ -110,11 +111,10 @@ def test_http_analysis_processes_recording_and_saves_results(
         assert isinstance(data["analysis_attempt_id"], str)
         assert data["analysis_attempt_id"]
         analysis_attempt_id = data["analysis_attempt_id"]
+        wait_for_analysis(recording_id)
 
 
-    # Beim Verlassen des Kontextmanagers wird die Queue
-    # kontrolliert gestoppt. Alle angenommenen Aufträge
-    # sind dann abgearbeitet.
+    # Die Verarbeitung wurde vor dem Shutdown ausdrücklich abgewartet.
 
     # Assert 1: Richtige Audiodatei analysiert
     assert analyzed_paths == [audio_path]
