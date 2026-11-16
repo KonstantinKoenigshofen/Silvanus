@@ -242,7 +242,12 @@ void main() {
               _row(
                 'a',
                 gets < 3 ? 'done' : terminal,
-                completed: gets < 3 ? 'old-attempt' : 'new-attempt',
+                // Ohne Abschlusskennung ist die Pollantwort nicht eindeutig.
+                completed: gets == 1
+                    ? 'old-attempt'
+                    : gets == 2
+                    ? null
+                    : 'new-attempt',
               ),
             ]);
           }

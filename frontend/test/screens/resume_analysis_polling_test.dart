@@ -215,7 +215,7 @@ void main() {
           return _json([
             _row(
               'fresh',
-              gets == 2 ? 'processing' : 'done',
+              gets < 4 ? 'processing' : 'done',
               gets < 4 ? 'old-completed' : 'new-attempt',
             ),
           ]);
@@ -229,7 +229,7 @@ void main() {
         expect(find.text('In Analyse'), findsOneWidget);
         await _tick(tester);
         expect(gets, 3);
-        // Diese veraltete Abschlussantwort gehört nicht zum Upload-Auftrag.
+        // Ein alter Abschluss bei processing beendet den laufenden Auftrag nicht.
         await _tick(tester);
         expect(
           gets,

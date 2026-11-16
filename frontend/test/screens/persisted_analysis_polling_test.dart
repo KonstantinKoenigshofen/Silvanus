@@ -8,11 +8,18 @@ import 'package:frontend/services/analysis_api.dart';
 import 'package:frontend/services/recordings_api.dart';
 
 http.Response _json(Object body, [int status = 200]) => http.Response(
-  jsonEncode(body), status,
+  jsonEncode(body),
+  status,
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
-Map<String, dynamic> _row(String status, {String? current, String? completed}) => {
-  'id': 'recording', 'filename': 'forest.wav', 'status': status,
+Map<String, dynamic> _row(
+  String status, {
+  String? current,
+  String? completed,
+}) => {
+  'id': 'recording',
+  'filename': 'forest.wav',
+  'status': status,
   'current_analysis_attempt_id': current,
   'last_completed_analysis_attempt_id': completed,
 };
@@ -20,24 +27,36 @@ Future<void> _flush(WidgetTester tester) async {
   await tester.pump();
   await tester.pump();
 }
+
 Future<void> _tick(WidgetTester tester, [int seconds = 2]) async {
   await tester.pump(Duration(seconds: seconds));
   await _flush(tester);
 }
+
 Future<void> _withScreen(
-  WidgetTester tester, http.Client client, Future<void> Function() check,
-  {bool upload = false}
-) async {
+  WidgetTester tester,
+  http.Client client,
+  Future<void> Function() check, {
+  bool upload = false,
+}) async {
   try {
-    await tester.pumpWidget(MaterialApp(home: RecordingsScreen(
-      api: RecordingsApi(client: client),
-      analysisApi: AnalysisApi(
-        client: client, baseUrl: Uri.parse('http://127.0.0.1:8000'),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RecordingsScreen(
+          api: RecordingsApi(client: client),
+          analysisApi: AnalysisApi(
+            client: client,
+            baseUrl: Uri.parse('http://127.0.0.1:8000'),
+          ),
+          pickAudioFile: upload
+              ? () async => (
+                  filename: 'forest.wav',
+                  bytes: utf8.encode('TEST_AUDIO_CONTENT'),
+                )
+              : null,
+        ),
       ),
-      pickAudioFile: upload ? () async => (
-        filename: 'forest.wav', bytes: utf8.encode('TEST_AUDIO_CONTENT'),
-      ) : null,
-    )));
+    );
     await tester.pumpAndSettle();
     await check();
   } finally {
@@ -47,60 +66,130 @@ Future<void> _withScreen(
 }
 
 void main() {
-  testWidgets('beobachtet nach Neustart den gespeicherten queued-Versuch bis zu dessen Abschluss',
+  for (final terminal in ['done', 'failed']) {
+    testWidgets(
+      'gibt nach uebersprungenem Folgeversuch $terminal die Bedienung frei',
       (tester) async {
-    var gets = 0;
-    var posts = 0;
-    final client = MockClient((request) async {
-      if (request.method == 'GET' && request.url.path == '/recordings') {
-        gets++;
-        return _json([gets == 1
-          ? _row('queued', current: 'new-attempt', completed: 'old-attempt')
-          : _row('done', completed: gets == 2 ? 'old-attempt' : 'new-attempt')]);
-      }
-      if (request.method == 'POST') posts++;
-      return _json({}, 404);
-    });
-    await _withScreen(tester, client, () async {
-      expect(find.text('Eingereiht'), findsOneWidget);
-      expect(find.text('Analyse starten'), findsNothing);
-      await _tick(tester);
-      expect(gets, 2);
-      // Alter Abschluss einer früheren Analyse: noch nicht unser Auftrag.
-      await _tick(tester);
-      expect(gets, 3, reason: 'Der beim Neustart gelesene Versuch muss erhalten bleiben.');
-      expect(find.text('Ergebnisse anzeigen'), findsOneWidget);
-      await _tick(tester, 6);
-      expect(gets, 3);
-      expect(posts, 0);
-    });
-  });
+        var gets = 0;
+        var posts = 0;
+        final client = MockClient((request) async {
+          if (request.method == 'GET' && request.url.path == '/recordings') {
+            gets++;
+            return _json([
+              gets == 1
+                  ? _row('processing', current: 'erster')
+                  : _row(terminal, completed: 'folge'),
+            ]);
+          }
+          if (request.method == 'POST') {
+            posts++;
+            expect(request.url.path, '/recordings/recording/analyze');
+            expect(jsonDecode(request.body), {'reanalyze': true});
+            return _json({'analysis_attempt_id': 'naechster'}, 202);
+          }
+          return _json({}, 404);
+        });
+        await _withScreen(tester, client, () async {
+          await _tick(tester);
+          expect(
+            find.text(terminal == 'done' ? 'Abgeschlossen' : 'Fehlgeschlagen'),
+            findsOneWidget,
+          );
+          final retry = find.widgetWithText(
+            OutlinedButton,
+            'Erneut analysieren',
+          );
+          expect(tester.widget<OutlinedButton>(retry).onPressed, isNotNull);
+          await _tick(tester, 6);
+          expect(gets, 2);
+          expect(posts, 0);
+          await tester.tap(retry);
+          await _flush(tester);
+          expect(posts, 1);
+          expect(tester.widget<OutlinedButton>(retry).onPressed, isNull);
+        });
+      },
+    );
+  }
 
-  testWidgets('beobachtet queued ohne aktuelle Versuchskennung bis zum Endstatus',
-      (tester) async {
-    var gets = 0;
-    var posts = 0;
-    final legacyQueued = _row('queued')..remove('current_analysis_attempt_id');
-    final client = MockClient((request) async {
-      if (request.method == 'GET' && request.url.path == '/recordings') {
-        gets++;
-        return _json([gets == 1 ? legacyQueued : _row('done', completed: 'finished')]);
-      }
-      if (request.method == 'POST') posts++;
-      return _json({}, 404);
-    });
-    await _withScreen(tester, client, () async {
-      await _tick(tester);
-      expect(gets, 2);
-      expect(find.text('Ergebnisse anzeigen'), findsOneWidget);
-      await _tick(tester, 6);
-      expect(gets, 2);
-      expect(posts, 0);
-    });
-  });
+  testWidgets(
+    'beobachtet nach Neustart den gespeicherten queued-Versuch bis zu dessen Abschluss',
+    (tester) async {
+      var gets = 0;
+      var posts = 0;
+      final client = MockClient((request) async {
+        if (request.method == 'GET' && request.url.path == '/recordings') {
+          gets++;
+          return _json([
+            gets == 1
+                ? _row(
+                    'queued',
+                    current: 'new-attempt',
+                    completed: 'old-attempt',
+                  )
+                : gets == 2
+                ? _row(
+                    'processing',
+                    current: 'new-attempt',
+                    completed: 'old-attempt',
+                  )
+                : _row('done', completed: 'new-attempt'),
+          ]);
+        }
+        if (request.method == 'POST') posts++;
+        return _json({}, 404);
+      });
+      await _withScreen(tester, client, () async {
+        expect(find.text('Eingereiht'), findsOneWidget);
+        expect(find.text('Analyse starten'), findsNothing);
+        await _tick(tester);
+        expect(gets, 2);
+        // Der alte Abschluss bei noch laufendem Auftrag gibt die Sperre nicht frei.
+        await _tick(tester);
+        expect(
+          gets,
+          3,
+          reason: 'Der beim Neustart gelesene Versuch muss erhalten bleiben.',
+        );
+        expect(find.text('Ergebnisse anzeigen'), findsOneWidget);
+        await _tick(tester, 6);
+        expect(gets, 3);
+        expect(posts, 0);
+      });
+    },
+  );
 
-  testWidgets('überschreibt lokalen Uploadversuch nicht durch einen queued-Listenstand',
-      (tester) async {
+  testWidgets(
+    'beobachtet queued ohne aktuelle Versuchskennung bis zum Endstatus',
+    (tester) async {
+      var gets = 0;
+      var posts = 0;
+      final legacyQueued = _row('queued')
+        ..remove('current_analysis_attempt_id');
+      final client = MockClient((request) async {
+        if (request.method == 'GET' && request.url.path == '/recordings') {
+          gets++;
+          return _json([
+            gets == 1 ? legacyQueued : _row('done', completed: 'finished'),
+          ]);
+        }
+        if (request.method == 'POST') posts++;
+        return _json({}, 404);
+      });
+      await _withScreen(tester, client, () async {
+        await _tick(tester);
+        expect(gets, 2);
+        expect(find.text('Ergebnisse anzeigen'), findsOneWidget);
+        await _tick(tester, 6);
+        expect(gets, 2);
+        expect(posts, 0);
+      });
+    },
+  );
+
+  testWidgets('beobachtet lokalen Uploadversuch ueber queued und processing', (
+    tester,
+  ) async {
     var gets = 0;
     var uploads = 0;
     var analysisPosts = 0;
@@ -108,7 +197,9 @@ void main() {
       if (request.method == 'POST' && request.url.path == '/recordings') {
         uploads++;
         return _json({
-          'id': 'recording', 'status': 'uploaded', 'analysis_status': 'queued',
+          'id': 'recording',
+          'status': 'uploaded',
+          'analysis_status': 'queued',
           'analysis_attempt_id': 'upload-attempt',
         }, 201);
       }
@@ -116,9 +207,21 @@ void main() {
       if (request.method == 'GET' && request.url.path == '/recordings') {
         gets++;
         if (gets == 1) return _json([]);
-        return _json([gets == 2
-          ? _row('queued', current: 'older-attempt', completed: 'older-attempt')
-          : _row('done', completed: gets == 3 ? 'older-attempt' : 'upload-attempt')]);
+        return _json([
+          gets == 2
+              ? _row(
+                  'queued',
+                  current: 'upload-attempt',
+                  completed: 'older-attempt',
+                )
+              : gets == 3
+              ? _row(
+                  'processing',
+                  current: 'upload-attempt',
+                  completed: 'older-attempt',
+                )
+              : _row('done', completed: 'upload-attempt'),
+        ]);
       }
       return _json({}, 404);
     });
@@ -129,7 +232,11 @@ void main() {
       await _tick(tester);
       expect(gets, 3);
       await _tick(tester);
-      expect(gets, 4, reason: 'Die Uploadkennung hat Vorrang vor älteren Listenständen.');
+      expect(
+        gets,
+        4,
+        reason: 'Ein laufender Uploadauftrag muss weiter beobachtet werden.',
+      );
       await _tick(tester, 6);
       expect(gets, 4);
       expect(uploads, 1);

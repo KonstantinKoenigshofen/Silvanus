@@ -178,6 +178,74 @@ Future<void> _withController(
 }
 
 void main() {
+  for (final localStart in [false, true]) {
+    for (final terminal in ['done', 'failed']) {
+      testWidgets(
+        'uebersprungener Folgeversuch $terminal gibt Sperre frei (lokal: $localStart)',
+        (tester) async {
+          await _withController(tester, (h) async {
+            if (localStart) {
+              await h.load(tester, [_row('a', 'uploaded')]);
+              final start = h.controller.startAnalysis('a');
+              h.analysisApi.starts.single.complete('erster');
+              await start;
+            } else {
+              await h.load(tester, [_row('a', 'queued', current: 'erster')]);
+            }
+            // Ein anderer Client hat inzwischen einen weiteren Versuch beendet.
+            await h.poll(tester, [_row('a', terminal, completed: 'folge')]);
+            expect(h.controller.isAnalysisPending('a'), isFalse);
+            expect(
+              h.controller.canDeleteRecording(h.controller.recordingById('a')!),
+              isTrue,
+            );
+            await _advance(tester, 6);
+            expect(h.api.gets, hasLength(2));
+            expect(h.analysisApi.starts, hasLength(localStart ? 1 : 0));
+          });
+        },
+      );
+    }
+  }
+
+  for (final status in ['queued', 'processing']) {
+    testWidgets('uebernimmt $status Folgeversuch bis zu dessen Abschluss', (
+      tester,
+    ) async {
+      await _withController(tester, (h) async {
+        await h.load(tester, [_row('a', 'processing', current: 'erster')]);
+        await h.poll(tester, [
+          _row('a', status, current: 'folge', completed: 'erster'),
+        ]);
+        expect(h.controller.isAnalysisPending('a'), isTrue);
+        expect(await h.controller.startAnalysis('a', reanalyze: true), isNull);
+        expect(
+          h.controller.canDeleteRecording(h.controller.recordingById('a')!),
+          isFalse,
+        );
+        await h.poll(tester, [_row('a', 'done', completed: 'folge')]);
+        expect(h.controller.isAnalysisPending('a'), isFalse);
+        await _advance(tester, 6);
+        expect(h.api.gets, hasLength(3));
+        expect(h.analysisApi.starts, isEmpty);
+      });
+    });
+  }
+
+  testWidgets('Abschluss mit aktiver Kennung gibt die Sperre nicht frei', (
+    tester,
+  ) async {
+    await _withController(tester, (h) async {
+      await h.load(tester, [_row('a', 'queued', current: 'erster')]);
+      await h.poll(tester, [
+        _row('a', 'done', current: 'folge', completed: 'erster'),
+      ]);
+      expect(h.controller.isAnalysisPending('a'), isTrue);
+      await h.poll(tester, [_row('a', 'done', completed: 'folge')]);
+      expect(h.controller.isAnalysisPending('a'), isFalse);
+    });
+  });
+
   testWidgets(
     'angenommener Start wird vor Freigabe seiner HTTP-Sperre beobachtet',
     (tester) async {
@@ -285,12 +353,14 @@ void main() {
   );
 
   testWidgets(
-    'bekannte Kennung ignoriert altes done bis genau der neue Versuch fertig ist',
+    'vor Bestaetigung gestarteter Poll darf den neuen Versuch nicht beenden',
     (tester) async {
       await _withController(tester, (h) async {
-        await h.load(tester, [_row('a', 'uploaded')]);
+        await h.load(tester, [_row('a', 'queued', current: 'alt')]);
+        await _advance(tester, 2);
         h.controller.observeAnalysis('a', analysisAttemptId: 'neu');
-        await h.poll(tester, [_row('a', 'done', completed: 'alt')]);
+        _openGet(h).complete([_row('a', 'done', completed: 'alt')]);
+        await _flush(tester);
         expect(h.controller.isAnalysisPending('a'), isTrue);
         await h.poll(tester, [
           _row('a', 'processing', current: 'neu', completed: 'alt'),
@@ -359,13 +429,15 @@ void main() {
   );
 
   testWidgets(
-    'Listendiscovery ueberschreibt keine bereits bekannte Versuchskennung',
+    'vor Bestaetigung gestartete Vordergrundliste ersetzt keine neue Beobachtung',
     (tester) async {
       await _withController(tester, (h) async {
         await h.load(tester, [_row('a', 'uploaded')]);
+        final older = h.controller.load();
         h.controller.observeAnalysis('a', analysisAttemptId: 'neu');
-        await h.load(tester, [_row('a', 'queued', current: 'alt')]);
-        await h.poll(tester, [_row('a', 'done', completed: 'alt')]);
+        _openGet(h).complete([_row('a', 'queued', current: 'alt')]);
+        await older;
+        await _flush(tester);
         expect(h.controller.isAnalysisPending('a'), isTrue);
         await h.poll(tester, [_row('a', 'done', completed: 'neu')]);
         expect(h.controller.isAnalysisPending('a'), isFalse);

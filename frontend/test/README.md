@@ -20,3 +20,26 @@ flutter test test/widgets/app_brand_test.dart
 ```
 
 Neue Tests dem passenden Ordner zuordnen und ihre Dateien mit `_test.dart` beenden. Die bisherigen Testdateien nutzen `package:frontend/...`-Imports, die unabhängig vom Testunterordner sind. Sie verwenden simulierte HTTP-Antworten; das kleine Logo-Testbild ist in der Testdatei eingebettet.
+
+## Analyse-Polling und Folgeversuche
+
+`controllers/analysis_polling_controller_test.dart` und
+`screens/persisted_analysis_polling_test.dart` prüfen auch Folgeanalysen aus
+anderen Clients: Ein Versuch kann zwischen zwei Abfragen abgeschlossen und durch
+einen weiteren ersetzt worden sein. Die Oberfläche folgt dann dem aktiven Auftrag
+oder gibt bei einem bestätigten Endstatus die Bedienung frei und stoppt das Polling.
+Dabei wird kein zusätzlicher Analyseauftrag gesendet.
+
+Die Frische einer Antwort ergibt sich aus der Reihenfolge der Anfragen und der
+Registrierung bestätigter Aufträge, nicht aus dem Vergleich von UUIDs. Ein vor der
+Bestätigung gestarteter GET darf die neue Beobachtung nicht beenden; ebenso wenig
+darf ein überholter GET einen neueren Listenabruf verdrängen. Tests für verspätete
+Antworten halten deshalb einen bereits gestarteten Abruf mit einem `Completer`
+offen und beantworten ihn erst nach der neuen Bestätigung.
+
+Ein danach gestarteter, weiterhin aktueller GET liest den verbindlichen
+Backendstand. `done`/`failed` mit Abschlusskennung und ohne aktive Kennung beendet
+die Beobachtung auch dann, wenn die Abschlusskennung zu einem Folgeversuch gehört.
+Ein aktiver Auftrag, widersprüchliche Kennungen oder eine fehlende Abschlusskennung
+geben eine Beobachtung mit bekannter Versuchskennung nicht frei. Die bestehende
+Kompatibilität für ältere Antworten ohne Versuchskennungen bleibt erhalten.

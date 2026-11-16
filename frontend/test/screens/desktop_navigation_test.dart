@@ -146,9 +146,9 @@ void main() {
             listRequests++;
             return _json([
               _row(
-                listRequests == 1 ? initialStatus : 'done',
-                currentAttempt: 'active-attempt',
-                // Der erste Poll liefert noch den Abschluss eines älteren Versuchs.
+                listRequests < 3 ? initialStatus : 'done',
+                currentAttempt: listRequests < 3 ? 'active-attempt' : null,
+                // Während des laufenden Auftrags bleibt der alte Abschluss erhalten.
                 completedAttempt: listRequests < 3
                     ? 'old-attempt'
                     : 'active-attempt',
@@ -230,7 +230,7 @@ void main() {
                 ? [
                     _row(
                       listRequests >= 3 ? 'done' : 'queued',
-                      currentAttempt: 'upload-attempt',
+                      currentAttempt: listRequests >= 3 ? null : 'upload-attempt',
                       completedAttempt: listRequests >= 3
                           ? 'upload-attempt'
                           : null,
