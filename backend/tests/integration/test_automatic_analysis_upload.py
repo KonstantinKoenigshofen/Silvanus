@@ -46,7 +46,7 @@ def test_upload_enqueues_only_after_file_and_metadata_are_saved(mock_queue):
         assert recording is not None
         assert recording["status"] == "queued"
         assert recording["current_analysis_attempt_id"] == analysis_attempt_id
-        assert Path(recording["file_path"]).read_bytes() == wav
+        assert (main.UPLOAD_DIR / recording["file_path"]).read_bytes() == wav
         assert str(UUID(analysis_attempt_id)) == analysis_attempt_id
         return True
 
@@ -86,7 +86,7 @@ def test_queue_failure_preserves_upload_and_reports_no_analysis_attempt(
     assert data["analysis_error"]
     recording = get_recording(main.DB_PATH, data["id"])
     assert recording["status"] == "uploaded"
-    assert Path(recording["file_path"]).read_bytes() == create_wav()
+    assert (main.UPLOAD_DIR / recording["file_path"]).read_bytes() == create_wav()
 
 
 @pytest.mark.parametrize("failure", ["invalid", "too_large"])
@@ -144,6 +144,6 @@ def test_upload_automatically_processes_and_saves_results(monkeypatch, wait_for_
     recording = get_recording(main.DB_PATH, data["id"])
     assert recording["status"] == "done"
     assert recording["last_completed_analysis_attempt_id"] == data["analysis_attempt_id"]
-    assert analyzed_paths == [Path(recording["file_path"])]
+    assert analyzed_paths == [(main.UPLOAD_DIR / recording["file_path"])]
     assert list_detections(main.DB_PATH, data["id"]) == expected_detections
     loader.assert_not_called()

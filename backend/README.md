@@ -62,13 +62,54 @@ Erwartet wird `status: ok`. Die API-Beschreibung ist unter
 Datenbank genau eine laufende Instanz. Beenden mit `Strg+C`; wartende Analysen
 bleiben gespeichert und werden beim nächsten Start erneut eingereiht.
 
-Die Datenbank liegt unter `data/silvanus.db`, die Audiodateien unter
-`data/recordings/`, jeweils relativ zum **Repository-Hauptordner**. Sie werden
-bei Bedarf angelegt. Für eine Datensicherung das Backend beenden und den
-gesamten `data`-Ordner separat kopieren. Git sichert diese Daten nicht.
-Die Installation stellt nur die Software wieder her: Bereits gespeicherte
-absolute Audiopfade müssen nach einem Rechner- oder Verzeichniswechsel derzeit
-gesondert berücksichtigt werden.
+Standardmäßig liegt die Datenbank unter `data/silvanus.db`, die Audiodateien unter
+`data/recordings/`, jeweils relativ zum **Repository-Hauptordner**. Die Verzeichnisse
+werden bei Bedarf angelegt. Git sichert diese Daten nicht.
+
+## Datenordner konfigurieren, sichern und umziehen
+
+Neue Aufnahmen speichern in der Datenbank nur eine Dateikennung wie
+`<aufnahme-id>.wav`. Analyse und Löschen beziehen sie immer auf den konfigurierten
+Unterordner `recordings`; das aktuelle Terminalverzeichnis spielt dabei keine Rolle.
+
+Für einen Datenordner außerhalb des Projekts vor dem Backendstart setzen:
+
+```powershell
+$env:SILVANUS_DATA_DIR = "D:\Silvanus-Daten"
+```
+
+Dieser Ordner enthält dann `silvanus.db` und `recordings/`. Der Wert muss ein
+nicht leerer, absoluter Pfad sein. Ohne die Variable wird weiterhin der
+`data`-Ordner im Projekt verwendet. Die Konfiguration wird beim Import der
+Anwendung gelesen; nach Änderungen das Backend neu starten.
+
+Für eine Sicherung oder einen Umzug:
+
+1. Das Backend vollständig beenden, damit keine Analyse oder Löschung mehr läuft.
+2. Den **gesamten Datenordner** einschließlich Datenbank, Audiodateien und eventuell
+   vorhandener `.silvanus-delete-…`-Dateien sichern bzw. an den neuen Ort kopieren.
+   Die Struktur `silvanus.db` neben `recordings/` beibehalten.
+3. Bei einem externen Ziel `SILVANUS_DATA_DIR` auf den neuen Ordner setzen.
+   Beim Umzug des gesamten Projekts kann `data/` unverändert mitkopiert werden.
+4. Das Backend am neuen Ort starten und Aufnahmenliste sowie eine Analyse prüfen.
+
+Beim ersten Start dieser Version werden bisherige absolute Standardpfade mit
+dem Muster `…/recordings/<aufnahme-id>.wav` automatisch in relative Dateikennungen
+umgewandelt. Das funktioniert auch nach dem Umzug und für gespeicherte Windows-,
+UNC- oder POSIX-Pfade. Die Umstellung findet unter der Instanzsperre in einer
+SQLite-Transaktion statt, bevor Löschungen wiederhergestellt und wartende
+Analysen eingereiht werden. Sie verändert nur das Feld `file_path` und kann
+beliebig oft ausgeführt werden. Dateien am alten Speicherort werden nicht angefasst.
+
+**Vor diesem ersten Start den Datenordner sichern.** Die alte Backend-Version
+kann die neuen relativen Kennungen nicht korrekt auflösen; für eine Rückkehr zur
+alten Version deshalb auch die dazugehörige Datensicherung verwenden.
+
+Unbekannte Pfadformate, abweichende Dateinamen und Verweise mit `..` werden nicht
+automatisch umgeschrieben. Das Backend meldet die betroffenen Aufnahme-IDs im Log.
+Solche Einträge müssen gesondert geprüft werden. Analyse und Löschen akzeptieren
+keine fremden Speicherorte, anderen Aufnahme-Dateien oder symbolischen Links als
+Audiodatei. Auch eine fehlende WAV-Datei wird durch die Pfadumstellung nicht ersetzt.
 
 ## Gemini optional konfigurieren
 

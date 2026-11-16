@@ -20,7 +20,7 @@ from app.workers.analysis_worker import AnalysisWorker
 
 class ControlledAudioService:
     def analyze(self, path):
-        if path.stem == "blocked":
+        if path.stem == "a":
             path.with_suffix(".started").write_text(str(os.getpid()))
             time.sleep(300)
         return [{"species_name": "new result", "start_seconds": 0.0,
@@ -38,15 +38,15 @@ def wait_for(predicate, timeout=10):
 
 def queue_for(db, timeout):
     inference = ProcessBirdNETService(service_factory=ControlledAudioService, timeout_seconds=timeout)
-    worker = AnalysisWorker(RecordingAnalysisService(inference, db), db)
+    worker = AnalysisWorker(RecordingAnalysisService(inference, db, db.parent), db)
     return AnalysisQueue(worker, cancel=inference.cancel, close=inference.close,
                          shutdown_grace_seconds=0.05, shutdown_timeout_seconds=5)
 
 
 def saved_jobs(tmp_path):
     db = tmp_path / "test.db"
-    create_recording(db, "a", "a.wav", tmp_path / "blocked.wav")
-    create_recording(db, "b", "b.wav", tmp_path / "next.wav")
+    create_recording(db, "a", "a.wav", tmp_path / "a.wav")
+    create_recording(db, "b", "b.wav", tmp_path / "b.wav")
     create_detection(db, "a", "previous result", 0, 1, 0.8)
     with closing(sqlite3.connect(db)) as connection:
         connection.execute("UPDATE recordings SET status='done', last_successful_analysis_at='previous' WHERE id='a'")
@@ -81,7 +81,7 @@ def test_shutdown_preserves_waiting_attempt_for_restart(tmp_path):
     queue.start()
     try:
         queue.submit("a", analysis_attempt_id="attempt-a")
-        wait_for(lambda: (tmp_path / "blocked.started").exists())
+        wait_for(lambda: (tmp_path / "a.started").exists())
         queue.submit("b", analysis_attempt_id="attempt-b")
     finally:
         queue.stop()

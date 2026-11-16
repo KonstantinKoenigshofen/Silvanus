@@ -59,7 +59,7 @@ def test_upload_saves_attempt_before_notifying_queue(queue):
         assert row["status"] == "queued"
         assert row["current_analysis_attempt_id"] == kwargs["analysis_attempt_id"]
         assert row["analysis_queued_at"] is not None
-        assert Path(row["file_path"]).read_bytes() == buffer.getvalue()
+        assert (main.UPLOAD_DIR / row["file_path"]).read_bytes() == buffer.getvalue()
         return True
 
     queue.submit.side_effect = accept

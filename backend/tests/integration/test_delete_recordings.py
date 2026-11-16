@@ -54,7 +54,8 @@ def _recording_rows(storage, recording_id):
 
 
 def _seed(storage, recording_id, path, *, status="uploaded", attempt=None):
-    create_recording(storage.db, recording_id, path.name, path)
+    stored = Path(path.name) if path == storage.directory / f"{recording_id}.wav" else path
+    create_recording(storage.db, recording_id, path.name, stored)
     _execute(
         storage,
         "UPDATE recordings SET status=?, current_analysis_attempt_id=?, "

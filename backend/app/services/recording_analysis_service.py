@@ -1,5 +1,6 @@
 
 from pathlib import Path
+from app.storage_paths import resolve_recording_path
 
 from app.repositories.recording_repository import (
     get_recording,
@@ -7,9 +8,10 @@ from app.repositories.recording_repository import (
 
 
 class RecordingAnalysisService:
-    def __init__(self, birdnet_service, db_path: Path):
+    def __init__(self, birdnet_service, db_path: Path, upload_dir: Path):
         self.birdnet_service = birdnet_service
         self.db_path = db_path
+        self.upload_dir = upload_dir
 
     def analyze_recording(
         self,
@@ -29,7 +31,7 @@ class RecordingAnalysisService:
             )
 
         # 2. Dateipfad ermitteln
-        audio_path = Path(recording["file_path"])
+        audio_path = resolve_recording_path(self.upload_dir, recording_id, recording["file_path"])
 
         # 3. BirdNET-Analyse ausführen
         detections = self.birdnet_service.analyze(

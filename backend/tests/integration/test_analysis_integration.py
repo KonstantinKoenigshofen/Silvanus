@@ -27,7 +27,8 @@ def test_http_analysis_processes_recording_and_saves_results(
     monkeypatch.setattr(main, "DB_PATH", db_path)
 
     recording_id = "recording-123"
-    audio_path = tmp_path / "birds.wav"
+    audio_path = main.UPLOAD_DIR / f"{recording_id}.wav"
+    audio_path.parent.mkdir(parents=True, exist_ok=True)
 
     # Eine kleine, gültige WAV-Datei erzeugen
     with wave.open(str(audio_path), "wb") as audio:

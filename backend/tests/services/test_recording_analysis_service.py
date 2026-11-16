@@ -45,6 +45,7 @@ def test_analyze_unknown_recording(tmp_path):
     service = RecordingAnalysisService(
         birdnet_service=birdnet_service,
         db_path=db_path,
+        upload_dir=tmp_path,
     )
 
     with pytest.raises(
@@ -61,7 +62,7 @@ def test_analyze_recording_handles_birdnet_failure(tmp_path):
     initialize_database(db_path)
 
     recording_id = "recording-123"
-    audio_path = tmp_path / "birds.wav"
+    audio_path = tmp_path / f"{recording_id}.wav"
 
     insert_test_recording(
         db_path, recording_id, audio_path
@@ -75,6 +76,7 @@ def test_analyze_recording_handles_birdnet_failure(tmp_path):
     service = RecordingAnalysisService(
         birdnet_service=birdnet_service,
         db_path=db_path,
+        upload_dir=tmp_path,
     )
 
     with pytest.raises(
@@ -91,7 +93,7 @@ def test_analyze_recording_with_no_detections(tmp_path):
     initialize_database(db_path)
 
     recording_id = "recording-123"
-    audio_path = tmp_path / "birds.wav"
+    audio_path = tmp_path / f"{recording_id}.wav"
 
     insert_test_recording(
         db_path, recording_id, audio_path
@@ -103,6 +105,7 @@ def test_analyze_recording_with_no_detections(tmp_path):
     service = RecordingAnalysisService(
         birdnet_service=birdnet_service,
         db_path=db_path,
+        upload_dir=tmp_path,
     )
 
     detections = service.analyze_recording(recording_id)
@@ -124,7 +127,7 @@ def test_reanalysis_returns_new_results_without_saving(
     initialize_database(db_path)
 
     recording_id = "recording-123"
-    audio_path = tmp_path / "birds.wav"
+    audio_path = tmp_path / f"{recording_id}.wav"
 
     insert_test_recording(
         db_path,
@@ -159,6 +162,7 @@ def test_reanalysis_returns_new_results_without_saving(
     service = RecordingAnalysisService(
         birdnet_service=birdnet_service,
         db_path=db_path,
+        upload_dir=tmp_path,
     )
 
     # Act: Erste Analyse
@@ -194,7 +198,7 @@ def test_analyze_recording_returns_detections_without_saving(
     initialize_database(db_path)
 
     recording_id = "recording-123"
-    audio_path = tmp_path / "birds.wav"
+    audio_path = tmp_path / f"{recording_id}.wav"
 
     insert_test_recording(
         db_path,
@@ -219,6 +223,7 @@ def test_analyze_recording_returns_detections_without_saving(
     service = RecordingAnalysisService(
         birdnet_service=birdnet_service,
         db_path=db_path,
+        upload_dir=tmp_path,
     )
 
     # Act
