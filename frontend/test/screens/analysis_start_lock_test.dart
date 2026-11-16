@@ -72,10 +72,10 @@ Future<void> _withScreen(
 }
 
 void main() {
-  for (final status in ['uploaded', 'done']) {
+  for (final status in ['uploaded', 'failed']) {
     final label = status == 'uploaded'
         ? 'Analyse starten'
-        : 'Erneut analysieren';
+        : 'Analyse wiederholen';
     testWidgets('verhindert bei $status zwei Taps ohne Zwischenpump synchron', (
       tester,
     ) async {
@@ -100,7 +100,7 @@ void main() {
         await tester.tap(start);
         await _flush(tester);
         expect(posts, 1);
-        expect(jsonDecode(captured!.body), {'reanalyze': status == 'done'});
+        expect(jsonDecode(captured!.body), {'reanalyze': status == 'failed'});
         final busy = _button('a', 'Wird angefordert...');
         expect(busy, findsOneWidget);
         expect(tester.widget<OutlinedButton>(busy).onPressed, isNull);
@@ -117,7 +117,7 @@ void main() {
       var bPosts = 0;
       final client = MockClient((request) async {
         if (request.method == 'GET' && request.url.path == '/recordings') {
-          return _json([_row('a', 'uploaded'), _row('b', 'done')]);
+          return _json([_row('a', 'uploaded'), _row('b', 'failed')]);
         }
         if (request.method == 'POST' &&
             request.url.path == '/recordings/a/analyze') {
@@ -146,11 +146,11 @@ void main() {
         );
         expect(
           tester
-              .widget<OutlinedButton>(_button('b', 'Erneut analysieren'))
+              .widget<OutlinedButton>(_button('b', 'Analyse wiederholen'))
               .onPressed,
           isNotNull,
         );
-        await tester.tap(_button('b', 'Erneut analysieren'));
+        await tester.tap(_button('b', 'Analyse wiederholen'));
         await _flush(tester);
         expect(aPosts, 1);
         expect(bPosts, 1);
@@ -230,7 +230,7 @@ void main() {
 
   for (final terminal in ['done', 'failed']) {
     testWidgets(
-      'hält Reanalyse bis zum passenden $terminal auch für alte Callbacks gesperrt',
+      'haelt Wiederholung bis zum passenden $terminal auch fuer alte Callbacks gesperrt',
       (tester) async {
         final response = Completer<http.Response>();
         var posts = 0;
@@ -241,7 +241,7 @@ void main() {
             return _json([
               _row(
                 'a',
-                gets < 3 ? 'done' : terminal,
+                gets < 3 ? 'failed' : terminal,
                 // Ohne Abschlusskennung ist die Pollantwort nicht eindeutig.
                 completed: gets == 1
                     ? 'old-attempt'
@@ -259,7 +259,7 @@ void main() {
         });
         await _withScreen(tester, client, () async {
           final savedCallback = tester
-              .widget<OutlinedButton>(_button('a', 'Erneut analysieren'))
+              .widget<OutlinedButton>(_button('a', 'Analyse wiederholen'))
               .onPressed!;
           savedCallback();
           await _flush(tester);
@@ -268,7 +268,7 @@ void main() {
           expect(posts, 1);
           expect(
             tester
-                .widget<OutlinedButton>(_button('a', 'Erneut analysieren'))
+                .widget<OutlinedButton>(_button('a', 'Analyse wiederholen'))
                 .onPressed,
             isNull,
           );
@@ -280,18 +280,25 @@ void main() {
           expect(gets, 2);
           expect(
             tester
-                .widget<OutlinedButton>(_button('a', 'Erneut analysieren'))
+                .widget<OutlinedButton>(_button('a', 'Analyse wiederholen'))
                 .onPressed,
             isNull,
           );
           await _advance(tester, 2);
           expect(gets, 3);
-          expect(
-            tester
-                .widget<OutlinedButton>(_button('a', 'Erneut analysieren'))
-                .onPressed,
-            isNotNull,
-          );
+          if (terminal == 'failed') {
+            expect(
+              tester
+                  .widget<OutlinedButton>(_button('a', 'Analyse wiederholen'))
+                  .onPressed,
+              isNotNull,
+            );
+          } else {
+            expect(_button('a', 'Analyse wiederholen'), findsNothing);
+            savedCallback();
+            await _flush(tester);
+            expect(posts, 1);
+          }
           await _advance(tester, 6);
           expect(gets, 3);
           expect(posts, 1);

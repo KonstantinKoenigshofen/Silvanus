@@ -33,7 +33,7 @@ def make_recording(db_path, recording_id="recording-1", status="uploaded"):
 
 @pytest.mark.parametrize(
     "previous_status,reanalyze",
-    [("uploaded", False), ("done", True), ("failed", True)],
+    [("uploaded", False), ("failed", True)],
 )
 def test_request_persists_attempt_before_worker_starts(tmp_path, previous_status, reanalyze):
     db_path = tmp_path / "jobs.db"
@@ -53,7 +53,7 @@ def test_request_persists_attempt_before_worker_starts(tmp_path, previous_status
 
 @pytest.mark.parametrize(
     "previous_status,reanalyze",
-    [("done", False), ("failed", False), ("uploaded", True),
+    [("done", False), ("done", True), ("failed", False), ("uploaded", True),
      ("queued", False), ("queued", True), ("processing", False), ("processing", True)],
 )
 def test_request_rejects_disallowed_status_without_changing_metadata(tmp_path, previous_status, reanalyze):
@@ -87,7 +87,7 @@ def test_concurrent_requests_accept_exactly_one_attempt(tmp_path):
 
 @pytest.mark.parametrize(
     "previous_status,reanalyze",
-    [("uploaded", False), ("done", True), ("failed", True)],
+    [("uploaded", False), ("failed", True)],
 )
 def test_cancellation_restores_only_the_same_queued_attempt(tmp_path, previous_status, reanalyze):
     db_path = tmp_path / "jobs.db"
@@ -148,7 +148,7 @@ def test_restart_recovers_interrupted_jobs_and_replays_durable_queue_in_order(tm
     db_path = tmp_path / "jobs.db"
     for recording_id, status in [
         ("queued-later", "uploaded"), ("queued-first", "uploaded"),
-        ("interrupted", "done"), ("legacy", "processing"),
+        ("interrupted", "failed"), ("legacy", "processing"),
         ("broken-queue", "queued"), ("idle", "uploaded"), ("finished", "done"),
     ]:
         make_recording(db_path, recording_id, status)

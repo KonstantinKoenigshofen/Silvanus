@@ -24,7 +24,9 @@ def request_recording_analysis(
                 (recording_id,),
             ).fetchone()
 
-            allowed_statuses = ("done", "failed") if reanalyze else ("uploaded",)
+            # Die bestehende API-Option erlaubt nur die Wiederholung eines
+            # Fehlversuchs. Erfolgreiche Ergebnisse werden nicht neu angefordert.
+            allowed_statuses = ("failed",) if reanalyze else ("uploaded",)
             if row is None or row[0] not in allowed_statuses:
                 return None
 

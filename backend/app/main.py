@@ -321,7 +321,7 @@ def start_recording_analysis(
     current_status = recording["status"]
 
     if payload.reanalyze:
-        allowed = current_status in ("done", "failed")
+        allowed = current_status == "failed"
     else:
         allowed = current_status == "uploaded"
 

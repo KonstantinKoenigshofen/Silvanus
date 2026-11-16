@@ -393,7 +393,7 @@ def test_start_analysis_returns_503_when_queue_is_stopping(
     assert status == "uploaded"
 
 
-def test_start_analysis_queues_reanalysis_of_completed_recording(
+def test_start_analysis_retries_failed_legacy_recording_with_previous_results(
     tmp_path,
     monkeypatch,
 ):
@@ -406,7 +406,7 @@ def test_start_analysis_queues_reanalysis_of_completed_recording(
     recording_id = "recording-123"
     previous_success = "2026-10-19T12:00:00+00:00"
 
-    # Aufnahme wurde bereits erfolgreich analysiert
+    # Altbestand mit früherem Erfolg, dessen letzter Versuch fehlgeschlagen ist.
     with sqlite3.connect(db_path) as connection:
         connection.execute(
             """
@@ -424,7 +424,7 @@ def test_start_analysis_queues_reanalysis_of_completed_recording(
                 recording_id,
                 "birds.wav",
                 "data/recordings/birds.wav",
-                "done",
+                "failed",
                 "2026-10-19T10:00:00+00:00",
                 previous_success,
             ),

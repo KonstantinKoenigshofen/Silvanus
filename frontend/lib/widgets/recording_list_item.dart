@@ -248,20 +248,20 @@ class RecordingListItem extends StatelessWidget {
             isStartingAnalysis ? 'Wird angefordert...' : 'Analyse starten',
           ),
         ),
-      if (recording.isAnalysisFinished) ...[
+      if (recording.isAnalysisFinished)
         OutlinedButton(
           onPressed: isDeleting ? null : onShowResults,
           style: style,
           child: const Text('Ergebnisse anzeigen'),
         ),
+      if (status == RecordingStatus.failed)
         OutlinedButton(
           onPressed: isDeleting ? null : onReanalyze,
           style: style,
           child: Text(
-            isStartingAnalysis ? 'Wird angefordert...' : 'Erneut analysieren',
+            isStartingAnalysis ? 'Wird angefordert...' : 'Analyse wiederholen',
           ),
         ),
-      ],
       OutlinedButton(
         onPressed: isDeleting ? null : onDelete,
         style: style.merge(

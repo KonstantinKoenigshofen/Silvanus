@@ -85,7 +85,8 @@ void main() {
       await _flush(tester);
       expect(listRequests, 5);
       expect(find.text('Ergebnisse anzeigen'), findsOneWidget);
-      expect(find.text('Erneut analysieren'), findsOneWidget);
+      expect(find.text('Erneut analysieren'), findsNothing);
+      expect(find.text('Analyse wiederholen'), findsNothing);
       expect(find.text('Eingereiht'), findsNothing);
       final requestsWhenDone = listRequests;
       await tester.pump(const Duration(seconds: 6));

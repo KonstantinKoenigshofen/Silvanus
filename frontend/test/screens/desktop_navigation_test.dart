@@ -182,7 +182,8 @@ void main() {
           expect(find.text('forest.wav'), findsOneWidget);
           expect(find.text('Abgeschlossen'), findsOneWidget);
           expect(find.text('Ergebnisse anzeigen'), findsOneWidget);
-          expect(find.text('Erneut analysieren'), findsOneWidget);
+          expect(find.text('Erneut analysieren'), findsNothing);
+          expect(find.text('Analyse wiederholen'), findsNothing);
           expect(listRequests, 3);
 
           await _tick(tester, 6);
@@ -404,7 +405,7 @@ void main() {
             );
             expect(
               find.text('Erneut analysieren').hitTestable(),
-              findsOneWidget,
+              findsNothing,
             );
             expect(tester.takeException(), isNull);
 

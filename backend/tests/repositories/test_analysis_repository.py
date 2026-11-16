@@ -22,7 +22,7 @@ OLD_DETECTION = {
 
 
 def prepare_running_reanalysis(db_path):
-    """Eine frühere erfolgreiche Analyse mit neuem laufendem Auftrag anlegen."""
+    """Fehlgeschlagenen Altbestand mit früheren Ergebnissen erneut anfordern."""
     create_recording(
         db_path=db_path,
         recording_id="recording-123",
@@ -33,7 +33,7 @@ def prepare_running_reanalysis(db_path):
         connection.execute(
             """
             UPDATE recordings
-            SET status = 'done', last_successful_analysis_at = ?,
+            SET status = 'failed', last_successful_analysis_at = ?,
                 last_completed_analysis_attempt_id = ?
             WHERE id = ?
             """,
@@ -43,7 +43,7 @@ def prepare_running_reanalysis(db_path):
 
     assert request_recording_analysis(
         db_path, "recording-123", "attempt-2", reanalyze=True
-    ) == "done"
+    ) == "failed"
     assert claim_queued_analysis(db_path, "recording-123", "attempt-2") is True
 
 

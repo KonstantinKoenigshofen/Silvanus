@@ -73,7 +73,7 @@ class _Backend {
   List<Map<String, dynamic>> freshRows({bool completed = false}) => [
     _recording('a', 'done'),
     _recording('b', completed ? 'done' : 'queued'),
-    if (includeC) _recording('c', 'done'),
+    if (includeC) _recording('c', 'failed'),
   ];
 
   Future<http.Response> _handle(http.Request request) async {
@@ -82,7 +82,7 @@ class _Backend {
       if (gets == 1) {
         return _json([
           _recording('a', 'queued'),
-          if (includeC) _recording('c', 'done'),
+          if (includeC) _recording('c', 'failed'),
         ]);
       }
       if (gets == 2) return olderPoll.future;
@@ -197,17 +197,17 @@ void main() {
     (tester) async {
       final backend = _Backend(includeC: true);
       await _withOverlappingLoads(tester, backend, () async {
-        // C ist im neueren Serverstand bereits fertig. Die alte Antwort darf
+        // C ist im neueren Serverstand fehlgeschlagen. Die alte Antwort darf
         // weder die Zeile überschreiben noch nachträglich C als laufend merken.
-        expect(_button('c', 'Erneut analysieren'), findsOneWidget);
+        expect(_button('c', 'Analyse wiederholen'), findsOneWidget);
         backend.olderPoll.complete(
           _json([_recording('a', 'done'), _recording('c', 'queued')]),
         );
         await _settle(tester);
-        expect(_button('c', 'Erneut analysieren'), findsOneWidget);
-        await tester.ensureVisible(_button('c', 'Erneut analysieren'));
+        expect(_button('c', 'Analyse wiederholen'), findsOneWidget);
+        await tester.ensureVisible(_button('c', 'Analyse wiederholen'));
         await _settle(tester);
-        await tester.tap(_button('c', 'Erneut analysieren'));
+        await tester.tap(_button('c', 'Analyse wiederholen'));
         await _settle(tester);
         expect(
           backend.analysisPosts,

@@ -859,9 +859,9 @@ void main() {
 
 
   testWidgets(
-    'startet eine Reanalyse mit reanalyze true',
+    'wiederholt eine fehlgeschlagene Analyse mit reanalyze true',
     (WidgetTester tester) async {
-      // Arrange: Eine bereits analysierte Aufnahme
+      // Arrange: Eine Aufnahme mit fehlgeschlagener Analyse.
       final recordingsClient = MockClient((request) async {
         expect(request.method, 'GET');
         expect(request.url.path, '/recordings');
@@ -871,7 +871,7 @@ void main() {
             {
               'id': '123',
               'filename': 'forest.wav',
-              'status': 'done',
+              'status': 'failed',
               'uploaded_at': '2026-10-18T12:00:00Z',
             },
           ]),
@@ -940,13 +940,13 @@ void main() {
 
       // Assert: Neuer Reanalyse-Button
       expect(
-        find.text('Erneut analysieren'),
+        find.text('Analyse wiederholen'),
         findsOneWidget,
       );
 
       // Act: Reanalyse auslösen
       await tester.tap(
-        find.text('Erneut analysieren'),
+        find.text('Analyse wiederholen'),
       );
 
       await tester.pump();
@@ -964,11 +964,11 @@ void main() {
 
 
   testWidgets(
-    'Reanalyse-Polling ignoriert den alten done-Status',
+    'Legacy-Wiederholung ignoriert den alten failed-Status',
     (WidgetTester tester) async {
       // Arrange:
       // Das Backend liefert nacheinander:
-      // done (alt), done (alt), processing, done (neu).
+      // failed (alt), failed (alt), processing, done (neu).
       var listRequests = 0;
 
       final recordingsClient = MockClient((request) async {
@@ -978,8 +978,8 @@ void main() {
         listRequests++;
 
         final status = switch (listRequests) {
-          1 => 'done',
-          2 => 'done',
+          1 => 'failed',
+          2 => 'failed',
           3 => 'processing',
           _ => 'done',
         };
@@ -1050,15 +1050,15 @@ void main() {
 
       expect(listRequests, 1);
 
-      // Die alte Analyse ist bereits fertig.
+      // Der alte Versuch ist fehlgeschlagen.
       expect(
-        find.text('Erneut analysieren'),
+        find.text('Analyse wiederholen'),
         findsOneWidget,
       );
 
       // Act 2: Reanalyse starten.
       await tester.tap(
-        find.text('Erneut analysieren'),
+        find.text('Analyse wiederholen'),
       );
 
       await tester.pump();
@@ -1066,7 +1066,7 @@ void main() {
       expect(analysisRequests, 1);
 
       // Erste Polling-Abfrage nach 2 Sekunden:
-      // Backend liefert noch done (alt).
+      // Die Legacy-Antwort liefert noch failed (alt).
       await tester.pump(
         const Duration(seconds: 2),
       );
@@ -1081,7 +1081,7 @@ void main() {
       );
       await tester.pump();
 
-      // Das Polling darf beim alten done
+      // Das Polling darf beim alten failed
       // NICHT aufgehört haben!
       expect(listRequests, 3);
 
@@ -1117,7 +1117,7 @@ void main() {
 
 
   testWidgets(
-    'beendet Reanalyse-Polling auch ohne processing-Status',
+    'beendet Wiederholungs-Polling auch ohne processing-Status',
     (WidgetTester tester) async {
       var listRequests = 0;
 
@@ -1127,7 +1127,7 @@ void main() {
 
         listRequests++;
 
-        // Die erste Analyse ist bereits abgeschlossen.
+        // Die erste Analyse ist fehlgeschlagen.
         // Beim zweiten Abruf wartet die neue Analyse noch;
         // der alte Abschluss bleibt dabei als Metadatum erhalten.
         //
@@ -1142,7 +1142,7 @@ void main() {
             {
               'id': '123',
               'filename': 'forest.wav',
-              'status': listRequests == 2 ? 'queued' : 'done',
+              'status': listRequests == 1 ? 'failed' : listRequests == 2 ? 'queued' : 'done',
               'current_analysis_attempt_id':
                   listRequests == 2 ? 'attempt-2' : null,
               'uploaded_at': '2026-10-18T12:00:00Z',
@@ -1206,7 +1206,7 @@ void main() {
 
       // Reanalyse starten.
       await tester.tap(
-        find.text('Erneut analysieren'),
+        find.text('Analyse wiederholen'),
       );
 
       await tester.pump();

@@ -49,9 +49,9 @@ def saved_jobs(tmp_path):
     create_recording(db, "b", "b.wav", tmp_path / "b.wav")
     create_detection(db, "a", "previous result", 0, 1, 0.8)
     with closing(sqlite3.connect(db)) as connection:
-        connection.execute("UPDATE recordings SET status='done', last_successful_analysis_at='previous' WHERE id='a'")
+        connection.execute("UPDATE recordings SET status='failed', last_successful_analysis_at='previous' WHERE id='a'")
         connection.commit()
-    assert request_recording_analysis(db, "a", "attempt-a", reanalyze=True) == "done"
+    assert request_recording_analysis(db, "a", "attempt-a", reanalyze=True) == "failed"
     assert request_recording_analysis(db, "b", "attempt-b") == "uploaded"
     return db
 
