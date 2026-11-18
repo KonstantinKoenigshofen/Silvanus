@@ -42,20 +42,19 @@ def main():
 
     print("Modell wird erfolgreich wiederverwendet!")
 
-    service = BirdNETService(model=model)
-
-
-
     # 2. Unseren Service erstellen
     service = BirdNETService(model=model)
 
     # 3. Audiodatei analysieren
     print("Analysiere Audiodatei...")
 
-    detections = service.analyze(audio_path)
+    result = service.analyze(audio_path)
+    detections = result["detections"]
+    provenance = result["provenance"]
 
     # 4. Ergebnisse überprüfen
-    print(f"\nAnalyse erfolgreich!")
+    print(f"\nAnalyse erfolgreich mit {provenance['model_id']} {provenance['model_version']}")
+    print(f"Konfidenzschwelle: {provenance['settings']['default_confidence_threshold']}")
     print(f"Anzahl Erkennungen: {len(detections)}")
 
     for detection in detections[:5]:

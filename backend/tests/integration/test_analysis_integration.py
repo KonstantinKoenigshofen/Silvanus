@@ -7,6 +7,8 @@ from unittest.mock import Mock
 from fastapi.testclient import TestClient
 
 from app import main
+from tests.analysis_examples import analysis_result
+
 from app.repositories.recording_repository import (
     initialize_database,
 )
@@ -71,7 +73,7 @@ def test_http_analysis_processes_recording_and_saves_results(
     # Nur die ML-Inferenz simulieren
     def fake_birdnet_analyze(self, path):
         analyzed_paths.append(path)
-        return expected_detections
+        return analysis_result(expected_detections)
 
     monkeypatch.setattr(
         main.ProcessBirdNETService,

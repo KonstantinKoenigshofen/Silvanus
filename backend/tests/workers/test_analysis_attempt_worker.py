@@ -1,5 +1,7 @@
 import pytest
 
+from tests.analysis_examples import analysis_result
+
 from app.repositories.analysis_job_repository import request_recording_analysis
 from app.repositories.recording_repository import create_recording, get_recording
 from app.workers.analysis_worker import AnalysisWorker
@@ -23,7 +25,7 @@ def test_worker_saves_attempt_id_after_success(tmp_path):
             recording = get_recording(db_path, recording_id)
             assert recording["status"] == "processing"
             assert recording["current_analysis_attempt_id"] == "attempt-2"
-            return []
+            return analysis_result([])
 
     worker = AnalysisWorker(analysis_service=FakeAnalysisService(), db_path=db_path)
 

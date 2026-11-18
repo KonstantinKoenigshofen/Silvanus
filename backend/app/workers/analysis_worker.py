@@ -30,11 +30,12 @@ class AnalysisWorker:
             )
 
         try:
-            detections = self.analysis_service.analyze_recording(recording_id)
+            result = self.analysis_service.analyze_recording(recording_id)
             return complete_recording_analysis(
                 db_path=self.db_path,
                 recording_id=recording_id,
-                detections=detections,
+                detections=result["detections"],
+                provenance=result["provenance"],
                 analysis_attempt_id=analysis_attempt_id,
             )
         except Exception:

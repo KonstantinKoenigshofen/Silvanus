@@ -8,6 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main
+from tests.analysis_examples import analysis_result
+
 from app.repositories.detection_repository import list_detections
 from app.repositories.recording_repository import get_recording
 from app.workers.analysis_queue import AnalysisQueue
@@ -127,7 +129,7 @@ def test_upload_automatically_processes_and_saves_results(monkeypatch, wait_for_
 
     def analyze(self, audio_path):
         analyzed_paths.append(audio_path)
-        return expected_detections
+        return analysis_result(expected_detections)
 
     monkeypatch.setattr(main.ProcessBirdNETService, "analyze", analyze)
     loader = Mock(side_effect=AssertionError("Real BirdNET must not load"))

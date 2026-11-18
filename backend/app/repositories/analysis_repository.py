@@ -1,10 +1,12 @@
 
+import json
 import sqlite3
 
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
+from app.analysis_result import AnalysisProvenance
 
 
 def complete_recording_analysis(
@@ -12,6 +14,8 @@ def complete_recording_analysis(
     recording_id: str,
     detections: list[dict],
     analysis_attempt_id: str,
+    *,
+    provenance: AnalysisProvenance,
 ) -> int:
     """Schließt eine Analyse atomar ab."""
 
@@ -30,6 +34,7 @@ def complete_recording_analysis(
                 SET
                     status = 'done',
                     last_successful_analysis_at = ?,
+                    analysis_provenance = ?,
                     last_completed_analysis_attempt_id = ?,
                     current_analysis_attempt_id = NULL,
                     analysis_queued_at = NULL
@@ -39,6 +44,7 @@ def complete_recording_analysis(
                 """,
                 (
                     completed_at,
+                    json.dumps(provenance, allow_nan=False),
                     analysis_attempt_id,
                     recording_id,
                     analysis_attempt_id,
@@ -105,7 +111,7 @@ def get_recording_analysis_snapshot(
             # 1. Analyse-Metadaten lesen
             recording = connection.execute(
                 """
-                SELECT status, last_successful_analysis_at
+                SELECT status, last_successful_analysis_at, analysis_provenance
                 FROM recordings
                 WHERE id = ?
                 """,
@@ -144,5 +150,6 @@ def get_recording_analysis_snapshot(
             return {
                 "status": recording[0],
                 "last_successful_analysis_at": recording[1],
+                "analysis_provenance": json.loads(recording[2]) if recording[2] is not None else None,
                 "detections": detections,
             }

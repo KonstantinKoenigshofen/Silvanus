@@ -39,8 +39,15 @@ class AnalysisResultsDialog extends StatelessWidget {
     };
   }
 
+  String _percent(double value) => (value * 100)
+      .toStringAsFixed(4)
+      .replaceFirst(RegExp(r'\.?0+$'), '')
+      .replaceAll('.', ',');
+
   Widget _buildHeader() {
     final statusMessage = _statusMessage;
+    final provenance = results.provenance;
+    final threshold = provenance?.confidenceThreshold;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
@@ -69,6 +76,16 @@ class AnalysisResultsDialog extends StatelessWidget {
               'Die angezeigten Ergebnisse stammen aus einer früheren '
               'erfolgreichen Analyse.',
             ),
+          ],
+          if (results.resultsState != AnalysisResultsState.none) ...[
+            const SizedBox(height: 8),
+            Text(
+              provenance == null
+                  ? 'Analyseherkunft nicht erfasst'
+                  : '${provenance.modelId} · ${provenance.modelVersion}',
+            ),
+            if (threshold != null)
+              Text('Konfidenzschwelle ${_percent(threshold)} %'),
           ],
         ],
       ),

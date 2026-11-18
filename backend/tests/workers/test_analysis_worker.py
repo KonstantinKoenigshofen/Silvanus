@@ -4,6 +4,8 @@ import sqlite3
 from datetime import datetime
 from unittest.mock import Mock
 
+from tests.analysis_examples import analysis_result
+
 from app.repositories.recording_repository import (
     initialize_database,
     get_recording,
@@ -60,7 +62,7 @@ def test_worker_processes_recording_successfully(tmp_path):
 
     # RecordingAnalysisService simulieren
     analysis_service = Mock()
-    analysis_service.analyze_recording.return_value = (
+    analysis_service.analyze_recording.return_value = analysis_result(
         expected_detections
     )
 
@@ -310,7 +312,7 @@ def test_worker_retries_failed_legacy_recording_with_previous_results(tmp_path):
     ]
 
     analysis_service = Mock()
-    analysis_service.analyze_recording.return_value = (
+    analysis_service.analyze_recording.return_value = analysis_result(
         new_detections
     )
 
@@ -403,7 +405,7 @@ def test_worker_retries_failed_recording_successfully(tmp_path):
     ]
 
     analysis_service = Mock()
-    analysis_service.analyze_recording.return_value = (
+    analysis_service.analyze_recording.return_value = analysis_result(
         expected_detections
     )
 
@@ -587,7 +589,7 @@ def test_stale_worker_cannot_complete_or_fail_a_newer_attempt(tmp_path, inferenc
         newer_state = get_recording(db_path, recording_id)
         if inference_fails:
             raise RuntimeError("Alter Worker fehlgeschlagen")
-        return []
+        return analysis_result([])
 
     service = Mock()
     service.analyze_recording.side_effect = analyze

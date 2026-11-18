@@ -41,6 +41,7 @@ Future<void> _withResults(
   required List<Map<String, dynamic>> detections,
   required Future<void> Function() check,
   String listStatus = 'done',
+  Map<String, dynamic>? provenance,
 }) async {
   var listGets = 0;
   var detectionGets = 0;
@@ -64,6 +65,7 @@ Future<void> _withResults(
         'recording_id': 'recording',
         'status': snapshotStatus,
         'results_state': resultsState,
+        'analysis_provenance': ?provenance,
         'last_successful_analysis_at': resultsState == 'none'
             ? null
             : '2026-10-20T17:16:59+00:00',
@@ -103,6 +105,41 @@ Future<void> _withResults(
 }
 
 void main() {
+  for (final known in [true, false]) {
+    testWidgets('zeigt Analyseherkunft auch ohne Treffer (erfasst: $known)', (
+      tester,
+    ) async {
+      await _withResults(
+        tester,
+        resultsState: 'current',
+        snapshotStatus: 'done',
+        detections: [],
+        provenance: known
+            ? {
+                'model_id': 'birdnet/acoustic',
+                'model_version': '2.4',
+                'settings': {'default_confidence_threshold': 0.1},
+              }
+            : null,
+        check: () async {
+          expect(
+            find.textContaining(
+              known
+                  ? 'birdnet/acoustic · 2.4'
+                  : 'Analyseherkunft nicht erfasst',
+            ),
+            findsOneWidget,
+          );
+          if (known) {
+            expect(
+              find.textContaining('Konfidenzschwelle 10 %'),
+              findsOneWidget,
+            );
+          }
+        },
+      );
+    });
+  }
   testWidgets(
     'fehlgeschlagene Erstanalyse bedeutet keine erfolgreichen Ergebnisse',
     (tester) async {

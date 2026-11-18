@@ -10,6 +10,7 @@ from threading import Event, Lock
 import time
 
 from app.services.process_tree import WindowsJob, terminate_process_tree
+from app.analysis_result import AnalysisResult
 
 
 logger = logging.getLogger(__name__)
@@ -25,10 +26,10 @@ class AnalysisProcessError(RuntimeError):
 
 def create_birdnet_service():
     # Import and load only inside the isolated process on its first job.
-    from app.services.birdnet_service import BirdNETService
+    from app.services.birdnet_service import BirdNETService, MODEL_TYPE, MODEL_FORMAT, MODEL_RUNTIME
     import birdnet
 
-    return BirdNETService(model=birdnet.load("acoustic", "2.4", "tf", library="litert"))
+    return BirdNETService(model=birdnet.load(MODEL_TYPE, "2.4", MODEL_FORMAT, library=MODEL_RUNTIME))
 
 
 def _write_json(path: Path, value) -> None:
@@ -53,8 +54,8 @@ def _serve(directory: str, service_factory) -> None:
         try:
             if service is None:
                 service = service_factory()
-            detections = service.analyze(path)
-            _write_json(result, {"ok": True, "detections": detections})
+            analysis = service.analyze(path)
+            _write_json(result, {"ok": True, "analysis": analysis})
         except Exception:
             logger.exception("BirdNET-Analyse im separaten Prozess fehlgeschlagen")
             _write_json(result, {"ok": False})
@@ -101,7 +102,7 @@ class ProcessBirdNETService:
         if os.name == "nt":
             self._job = WindowsJob(process)
 
-    def analyze(self, audio_path: Path) -> list[dict]:
+    def analyze(self, audio_path: Path) -> AnalysisResult:
         with self._lock:
             if self._cancelled.is_set():
                 raise AnalysisCancelledError("Analyse wegen Backend-Stopp abgebrochen")
@@ -122,7 +123,7 @@ class ProcessBirdNETService:
                         result_path.unlink()
                         if not result["ok"]:
                             raise AnalysisProcessError("BirdNET-Analyse fehlgeschlagen")
-                        return result["detections"]
+                        return result["analysis"]
                     if not self._process.is_alive():
                         raise AnalysisProcessError("BirdNET-Prozess unerwartet beendet")
                     self._cancelled.wait(min(0.05, max(0, deadline - time.monotonic())))

@@ -1,3 +1,5 @@
+from tests.analysis_examples import TEST_PROVENANCE
+
 from app.repositories.analysis_job_repository import (
     claim_queued_analysis,
     fail_recording_analysis,
@@ -21,6 +23,7 @@ def test_successful_analysis_saves_attempt_id(tmp_path):
     assert claim_queued_analysis(db_path, "recording-123", "attempt-2") is True
 
     saved_count = complete_recording_analysis(
+        provenance=TEST_PROVENANCE,
         db_path=db_path,
         recording_id="recording-123",
         detections=[],

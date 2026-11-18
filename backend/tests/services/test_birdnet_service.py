@@ -154,7 +154,7 @@ def test_birdnet_service_analyzes_audio(tmp_path):
         )
 
     # BirdNET-Ergebnis simulieren
-    predictions = Mock()
+    predictions = Mock(model_version="2.4", segment_duration_s=3.0)
     predictions.to_csv.side_effect = write_csv
 
     # ML-Modell simulieren
@@ -164,7 +164,8 @@ def test_birdnet_service_analyzes_audio(tmp_path):
     service = BirdNETService(model=model)
 
     # Act: Audio analysieren
-    detections = service.analyze(audio_path)
+    result = service.analyze(audio_path)
+    detections = result["detections"]
 
     # Assert: Ergebnisse prüfen
     assert detections == [
@@ -177,10 +178,10 @@ def test_birdnet_service_analyzes_audio(tmp_path):
     ]
 
     # Wurde das Modell korrekt aufgerufen?
-    model.predict.assert_called_once_with(
-        str(audio_path),
-        n_workers=1,
-    )
+    settings = dict(result["provenance"]["settings"])
+    assert settings.pop("segment_duration_s") == 3.0
+    assert settings["n_workers"] == 1
+    model.predict.assert_called_once_with(str(audio_path), **settings)
 
     # Wurde die CSV-Ausgabe erzeugt?
     predictions.to_csv.assert_called_once()

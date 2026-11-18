@@ -2,6 +2,8 @@ import sqlite3
 
 import pytest
 
+from tests.analysis_examples import TEST_PROVENANCE
+
 from app.repositories.analysis_job_repository import (
     claim_queued_analysis,
     fail_recording_analysis,
@@ -92,7 +94,7 @@ def test_finish_recording_analysis(tmp_path, final_status):
 
     if final_status == "done":
         assert complete_recording_analysis(
-            db_path, "recording-123", [], analysis_attempt_id="attempt-2"
+            db_path, "recording-123", [], analysis_attempt_id="attempt-2", provenance=TEST_PROVENANCE
         ) == 0
     else:
         assert fail_recording_analysis(
