@@ -1,5 +1,6 @@
 
 from pathlib import Path
+from app.analysis_result import AnalysisResult
 from app.storage_paths import resolve_recording_path
 
 from app.repositories.recording_repository import (
@@ -16,8 +17,8 @@ class RecordingAnalysisService:
     def analyze_recording(
         self,
         recording_id: str,
-    ) -> list[dict]:
-        """Analysiert eine Aufnahme und gibt Erkennungen zurück."""
+    ) -> AnalysisResult:
+        """Liefert die Erkennungen und ihre Analyseherkunft."""
 
         # 1. Aufnahme aus der Datenbank laden
         recording = get_recording(
@@ -34,9 +35,4 @@ class RecordingAnalysisService:
         audio_path = resolve_recording_path(self.upload_dir, recording_id, recording["file_path"])
 
         # 3. BirdNET-Analyse ausführen
-        detections = self.birdnet_service.analyze(
-            audio_path
-        )
-
-        # 4. Erkennungen zurückgeben, NICHT speichern
-        return detections
+        return self.birdnet_service.analyze(audio_path)

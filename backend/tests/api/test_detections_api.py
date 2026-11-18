@@ -72,6 +72,7 @@ def test_get_detections_returns_successful_analysis_results(
     assert response.json() == {
         "recording_id": recording_id,
         "status": "done",
+        "analysis_provenance": None,
         "last_successful_analysis_at": successful_at,
         "results_state": "current",
         "detections": [
@@ -149,6 +150,7 @@ def test_get_detections_returns_previous_results_after_failed_reanalysis(
     assert response.json() == {
         "recording_id": recording_id,
         "status": "failed",
+        "analysis_provenance": None,
         "last_successful_analysis_at": previous_success,
         "results_state": "previous",
         "detections": [
@@ -222,6 +224,7 @@ def test_get_detections_returns_none_before_first_analysis(
     assert response.json() == {
         "recording_id": recording_id,
         "status": "uploaded",
+        "analysis_provenance": None,
         "last_successful_analysis_at": None,
         "results_state": "none",
         "detections": [],
@@ -272,6 +275,7 @@ def test_get_detections_returns_current_with_empty_results(
     assert response.json() == {
         "recording_id": recording_id,
         "status": "done",
+        "analysis_provenance": None,
         "last_successful_analysis_at": successful_at,
         "results_state": "current",
         "detections": [],

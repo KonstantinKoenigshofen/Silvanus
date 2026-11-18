@@ -3,6 +3,39 @@ import 'recording.dart';
 /// Herkunft des erfolgreichen Ergebnisstands, unabhängig von der Trefferzahl.
 enum AnalysisResultsState { none, current, previous }
 
+class AnalysisProvenance {
+  final String modelId;
+  final String modelVersion;
+  final double? confidenceThreshold;
+
+  const AnalysisProvenance._(
+    this.modelId,
+    this.modelVersion,
+    this.confidenceThreshold,
+  );
+
+  factory AnalysisProvenance.fromJson(Map<String, dynamic> json) {
+    final modelId = json['model_id'];
+    final modelVersion = json['model_version'];
+    final settings = json['settings'];
+    if (modelId is! String ||
+        modelId.trim().isEmpty ||
+        modelVersion is! String ||
+        modelVersion.trim().isEmpty ||
+        settings is! Map<String, dynamic>) {
+      throw const FormatException('Ungültige Angaben zur Analyseherkunft.');
+    }
+    final threshold = settings['default_confidence_threshold'];
+    return AnalysisProvenance._(
+      modelId,
+      modelVersion,
+      threshold == null
+          ? null
+          : _finiteNumber(settings, 'default_confidence_threshold'),
+    );
+  }
+}
+
 class AudioDetection {
   final String speciesName;
   final double startSeconds;
@@ -37,6 +70,7 @@ class AnalysisResults {
   final String? rawStatus;
   final DateTime? lastSuccessfulAnalysisAt;
   final AnalysisResultsState resultsState;
+  final AnalysisProvenance? provenance;
   final List<AudioDetection> detections;
 
   const AnalysisResults._({
@@ -45,6 +79,7 @@ class AnalysisResults {
     required this.rawStatus,
     required this.lastSuccessfulAnalysisAt,
     required this.resultsState,
+    required this.provenance,
     required this.detections,
   });
 
@@ -71,12 +106,19 @@ class AnalysisResults {
     if (successfulAt != null && timestamp == null) {
       throw const FormatException('Der letzte Erfolgszeitpunkt ist ungültig.');
     }
+    final provenance = json['analysis_provenance'];
+    if (provenance != null && provenance is! Map<String, dynamic>) {
+      throw const FormatException('Ungültiges Format der Analyseherkunft.');
+    }
     return AnalysisResults._(
       recordingId: recordingId,
       status: RecordingStatus.fromValue(rawStatus),
       rawStatus: rawStatus,
       lastSuccessfulAnalysisAt: timestamp,
       resultsState: resultsState,
+      provenance: provenance == null
+          ? null
+          : AnalysisProvenance.fromJson(provenance as Map<String, dynamic>),
       detections: List<AudioDetection>.unmodifiable(
         rawDetections.map((item) {
           if (item is! Map<String, dynamic>) {

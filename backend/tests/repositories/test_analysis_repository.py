@@ -3,6 +3,8 @@ from datetime import datetime
 
 import pytest
 
+from tests.analysis_examples import TEST_PROVENANCE
+
 from app.repositories.analysis_job_repository import (
     claim_queued_analysis,
     request_recording_analysis,
@@ -66,6 +68,7 @@ def test_complete_analysis_updates_results_status_and_timestamp(tmp_path):
     ]
 
     saved_count = complete_recording_analysis(
+        provenance=TEST_PROVENANCE,
         db_path=db_path,
         recording_id="recording-123",
         detections=new_detections,
@@ -105,6 +108,7 @@ def test_complete_analysis_rolls_back_on_error(tmp_path):
 
     with pytest.raises(sqlite3.IntegrityError):
         complete_recording_analysis(
+            provenance=TEST_PROVENANCE,
             db_path=db_path,
             recording_id="recording-123",
             detections=new_detections,
@@ -122,6 +126,7 @@ def test_complete_analysis_with_no_detections(tmp_path):
     prepare_running_reanalysis(db_path)
 
     saved_count = complete_recording_analysis(
+        provenance=TEST_PROVENANCE,
         db_path=db_path,
         recording_id="recording-123",
         detections=[],
@@ -153,6 +158,7 @@ def test_complete_analysis_rejects_invalid_status(tmp_path, initial_status):
 
     with pytest.raises(ValueError):
         complete_recording_analysis(
+            provenance=TEST_PROVENANCE,
             db_path=db_path,
             recording_id="recording-123",
             detections=[],
@@ -170,6 +176,7 @@ def test_complete_analysis_rejects_stale_attempt_without_changes(tmp_path):
 
     with pytest.raises(ValueError):
         complete_recording_analysis(
+            provenance=TEST_PROVENANCE,
             db_path=db_path,
             recording_id="recording-123",
             detections=[],

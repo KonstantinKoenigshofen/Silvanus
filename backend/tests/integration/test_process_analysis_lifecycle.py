@@ -8,6 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main
+from tests.analysis_examples import analysis_result
+
 from app.repositories.analysis_job_repository import request_recording_analysis, recover_analysis_jobs
 from app.repositories.detection_repository import create_detection, list_detections
 from app.repositories.recording_repository import create_recording, get_recording
@@ -23,8 +25,8 @@ class ControlledAudioService:
         if path.stem == "a":
             path.with_suffix(".started").write_text(str(os.getpid()))
             time.sleep(300)
-        return [{"species_name": "new result", "start_seconds": 0.0,
-                 "end_seconds": 1.0, "confidence": 0.9}]
+        return analysis_result([{"species_name": "new result", "start_seconds": 0.0,
+                 "end_seconds": 1.0, "confidence": 0.9}])
 
 
 def wait_for(predicate, timeout=10):

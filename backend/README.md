@@ -149,6 +149,22 @@ Dieser manuelle Test lädt das echte Modell und führt eine echte Analyse aus.
 Er prüft den BirdNET-Adapter direkt; die Prozessisolation und das Zeitlimit der
 Backend-Warteschlange werden dabei nicht verwendet.
 
+## Herkunft der Analyseergebnisse
+
+Silvanus speichert bei jeder erfolgreichen Analyse die Modellkennung und
+Modellversion, die Version des BirdNET-Pakets, Modellformat, Laufzeit und die
+verwendeten Erkennungseinstellungen. Dazu gehören die Konfidenzschwelle, die
+maximale Trefferzahl pro Segment, Segmentlänge und Überlappung. Diese Angaben,
+der Erfolgszeitpunkt und die Treffer werden in derselben Transaktion gespeichert.
+Das gilt auch für erfolgreiche Analysen mit null Treffern.
+
+Im Ergebnisdialog stehen Modellversion und Konfidenzschwelle. Die vollständigen
+Angaben liefert `GET /recordings/{id}/detections` unter `analysis_provenance`.
+Der Zeitpunkt des zugehörigen Erfolgs steht in `last_successful_analysis_at`.
+Ein Fehlversuch erhält die Angaben des vorherigen Erfolgs. Für Ergebnisse aus
+älteren Datenbanken liefert die API `null` und der Dialog zeigt
+„Analyseherkunft nicht erfasst“.
+
 ## Analysezeitlimit und Herunterfahren
 
 Das Backend führt BirdNET in einem separaten Prozess aus. Das geladene Modell

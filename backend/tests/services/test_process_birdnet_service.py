@@ -9,6 +9,8 @@ import time
 import psutil
 import pytest
 
+from tests.analysis_examples import analysis_result
+
 from app.services.process_birdnet_service import (
     AnalysisCancelledError,
     AnalysisProcessError,
@@ -32,7 +34,7 @@ class FakeAudioService:
             time.sleep(300)
         result = [{"species_name": f"{os.getpid()}:{self.calls}",
                    "start_seconds": 0.0, "end_seconds": 1.0, "confidence": 0.9}]
-        return result * (20000 if path.stem == "large" else 1)
+        return analysis_result(result * (20000 if path.stem == "large" else 1))
 
 
 def wait_for(predicate, timeout=5):
@@ -54,9 +56,9 @@ def test_process_is_lazy_and_reuses_model_service_between_recordings(tmp_path):
         assert service.process_id is None
         first = service.analyze(tmp_path / "one.wav")
         second = service.analyze(tmp_path / "two.wav")
-        pid, count = first[0]["species_name"].split(":")
+        pid, count = first["detections"][0]["species_name"].split(":")
         assert count == "1"
-        assert second[0]["species_name"] == f"{pid}:2"
+        assert second["detections"][0]["species_name"] == f"{pid}:2"
         assert int(pid) != os.getpid()
     finally:
         service.close()
@@ -119,7 +121,7 @@ def test_shutdown_cancels_running_inference_and_rejects_later_work(tmp_path):
 def test_large_result_does_not_block_process_communication(tmp_path):
     service = ProcessBirdNETService(service_factory=FakeAudioService, timeout_seconds=5)
     try:
-        assert len(service.analyze(tmp_path / "large.wav")) == 20000
+        assert len(service.analyze(tmp_path / "large.wav")["detections"]) == 20000
     finally:
         service.close()
 

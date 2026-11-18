@@ -50,8 +50,8 @@ def initialize_database(db_path: Path) -> None:
                 """
             )
     
-        # Aktive Analyseaufträge über Backend-Neustarts hinweg erhalten.
-        for column in ("current_analysis_attempt_id", "analysis_queued_at"):
+        # Bestehende Aufnahmen behalten NULL für bisher nicht erfasste Metadaten.
+        for column in ("current_analysis_attempt_id", "analysis_queued_at", "analysis_provenance"):
             if column not in columns:
                 connection.execute(
                     f"ALTER TABLE recordings ADD COLUMN {column} TEXT"

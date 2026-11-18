@@ -2,6 +2,8 @@
 import sqlite3
 from contextlib import closing
 
+from tests.analysis_examples import TEST_PROVENANCE
+
 from app.repositories import analysis_repository
 from app.repositories.recording_repository import (
     initialize_database,
@@ -69,6 +71,7 @@ def test_snapshot_returns_metadata_and_detections_together(
     # Assert
     assert snapshot == {
         "status": "failed",
+        "analysis_provenance": None,
         "last_successful_analysis_at": previous_success,
         "detections": [
             {
@@ -169,6 +172,7 @@ def test_snapshot_stays_consistent_during_concurrent_write(
                 and not writer_committed
             ):
                 analysis_repository.complete_recording_analysis(
+                    provenance=TEST_PROVENANCE,
                     db_path=db_path,
                     recording_id=recording_id,
                     detections=new_detections,
@@ -208,6 +212,7 @@ def test_snapshot_stays_consistent_during_concurrent_write(
     # Assert 2: Leser sieht den ALTEN Snapshot
     assert snapshot == {
         "status": "processing",
+        "analysis_provenance": None,
         "last_successful_analysis_at": old_timestamp,
         "detections": [old_detection],
     }

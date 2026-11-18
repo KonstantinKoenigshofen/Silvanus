@@ -7,6 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main
+from tests.analysis_examples import analysis_result
+
 from app.repositories.analysis_job_repository import request_recording_analysis
 from app.repositories.recording_repository import create_recording, get_recording
 from app.repositories.detection_repository import list_detections
@@ -20,7 +22,7 @@ def inference(monkeypatch):
 
     def analyze(self, path):
         paths.append(path)
-        return detections
+        return analysis_result(detections)
 
     monkeypatch.setattr(main.ProcessBirdNETService, "analyze", analyze)
     loader = Mock(side_effect=AssertionError("Real model must not load"))

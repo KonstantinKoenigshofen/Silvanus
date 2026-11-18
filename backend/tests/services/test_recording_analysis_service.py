@@ -3,6 +3,8 @@ import pytest
 import sqlite3
 from unittest.mock import Mock
 
+from tests.analysis_examples import analysis_result
+
 from app.repositories.recording_repository import (
     initialize_database,
 )
@@ -100,7 +102,7 @@ def test_analyze_recording_with_no_detections(tmp_path):
     )
 
     birdnet_service = Mock()
-    birdnet_service.analyze.return_value = []
+    birdnet_service.analyze.return_value = analysis_result([])
 
     service = RecordingAnalysisService(
         birdnet_service=birdnet_service,
@@ -110,7 +112,7 @@ def test_analyze_recording_with_no_detections(tmp_path):
 
     detections = service.analyze_recording(recording_id)
 
-    assert detections == []
+    assert detections == analysis_result([])
     birdnet_service.analyze.assert_called_once_with(
         audio_path
     )
@@ -155,8 +157,8 @@ def test_reanalysis_returns_new_results_without_saving(
 
     birdnet_service = Mock()
     birdnet_service.analyze.side_effect = [
-        first_results,
-        second_results,
+        analysis_result(first_results),
+        analysis_result(second_results),
     ]
 
     service = RecordingAnalysisService(
@@ -176,8 +178,8 @@ def test_reanalysis_returns_new_results_without_saving(
     )
 
     # Assert: Jeder Aufruf liefert seine Ergebnisse
-    assert first_detections == first_results
-    assert second_detections == second_results
+    assert first_detections == analysis_result(first_results)
+    assert second_detections == analysis_result(second_results)
 
     # BirdNET wurde zweimal aufgerufen
     assert birdnet_service.analyze.call_count == 2
@@ -216,7 +218,7 @@ def test_analyze_recording_returns_detections_without_saving(
     ]
 
     birdnet_service = Mock()
-    birdnet_service.analyze.return_value = (
+    birdnet_service.analyze.return_value = analysis_result(
         expected_detections
     )
 
@@ -230,7 +232,7 @@ def test_analyze_recording_returns_detections_without_saving(
     detections = service.analyze_recording(recording_id)
 
     # Assert 1: Analyseergebnisse zurückgeben
-    assert detections == expected_detections
+    assert detections == analysis_result(expected_detections)
 
     # Assert 2: Richtigen Dateipfad verwenden
     birdnet_service.analyze.assert_called_once_with(

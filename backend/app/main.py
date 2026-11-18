@@ -382,6 +382,7 @@ def get_recording_detections(recording_id: str):
         "recording_id": recording_id,
         "status": current_status,
         "last_successful_analysis_at": successful_at,
+        "analysis_provenance": snapshot["analysis_provenance"],
         "results_state": results_state,
         "detections": snapshot["detections"],
     }
