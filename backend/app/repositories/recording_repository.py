@@ -51,7 +51,10 @@ def initialize_database(db_path: Path) -> None:
             )
     
         # Bestehende Aufnahmen behalten NULL für bisher nicht erfasste Metadaten.
-        for column in ("current_analysis_attempt_id", "analysis_queued_at", "analysis_provenance"):
+        for column in (
+            "current_analysis_attempt_id", "analysis_queued_at", "analysis_provenance",
+            "recorded_at", "location",
+        ):
             if column not in columns:
                 connection.execute(
                     f"ALTER TABLE recordings ADD COLUMN {column} TEXT"
@@ -81,6 +84,9 @@ def create_recording(
     recording_id: str,
     filename: str,
     file_path: Path,
+    *,
+    recorded_at: str | None = None,
+    location: str | None = None,
 ) -> None:
     """Speichert die Metadaten einer Aufnahme."""
 
@@ -92,8 +98,8 @@ def create_recording(
         connection.execute(
             """
             INSERT INTO recordings
-            (id, filename, file_path, status, uploaded_at)
-            VALUES (?, ?, ?, ?, ?)
+            (id, filename, file_path, status, uploaded_at, recorded_at, location)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 recording_id,
@@ -101,6 +107,8 @@ def create_recording(
                 str(file_path),
                 "uploaded",
                 uploaded_at,
+                recorded_at,
+                location,
             ),
         )
         connection.commit()
@@ -126,6 +134,24 @@ def get_recording(
 
         return dict(row) if row is not None else None
 
+
+def update_recording_context(db_path: Path, recording_id: str, changes: dict) -> bool:
+    """Aktualisiert nur mitgesendete Beobachtungsdaten in einer Transaktion."""
+    initialize_database(db_path)
+    with closing(sqlite3.connect(db_path)) as connection:
+        cursor = connection.execute(
+            """
+            UPDATE recordings
+            SET recorded_at = CASE WHEN ? THEN ? ELSE recorded_at END,
+                location = CASE WHEN ? THEN ? ELSE location END
+            WHERE id = ?
+            """,
+            ("recorded_at" in changes, changes.get("recorded_at"),
+             "location" in changes, changes.get("location"), recording_id),
+        )
+        connection.commit()
+        return cursor.rowcount == 1
+
     
 def list_recordings(db_path: Path) -> list[dict]:
     """Lädt alle Aufnahmen aus der Datenbank."""
@@ -142,6 +168,8 @@ def list_recordings(db_path: Path) -> list[dict]:
                 filename,
                 status,
                 uploaded_at,
+                recorded_at,
+                location,
                 last_completed_analysis_attempt_id,
                 current_analysis_attempt_id,
                 analysis_queued_at

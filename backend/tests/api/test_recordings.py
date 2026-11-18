@@ -2,6 +2,7 @@
 import io
 import wave
 import pytest
+import sqlite3
 
 from fastapi.testclient import TestClient
 from app.main import app
@@ -31,6 +32,69 @@ def create_test_wav():
         wav.writeframes(b"\x00\x00" * 1600)
 
     return buffer.getvalue()
+
+
+def test_upload_and_update_observation_context():
+    response = client.post(
+        "/recordings",
+        files={"file": ("morgen.wav", create_test_wav(), "audio/wav")},
+        data={"recorded_at": "2025-05-12T05:30:15+02:00", "location": "  Südufer "},
+    )
+    assert response.status_code == 201
+    path = f"/recordings/{response.json()['id']}"
+    original = client.get(path).json()
+    assert original["location"] == "Südufer"
+    assert original["recorded_at"] == "2025-05-12T05:30:15+02:00"
+    assert original["uploaded_at"] != original["recorded_at"]
+
+    assert client.patch(path, json={"location": " Nordhang "}).status_code == 204
+    assert client.get(path).json() == {**original, "location": "Nordhang"}
+    assert client.patch(path, json={"recorded_at": None}).status_code == 204
+    row, = client.get("/recordings").json()
+    assert row["recorded_at"] is None
+    assert row["location"] == "Nordhang"
+    assert client.patch(path, json={"location": None}).status_code == 204
+    assert client.get(path).json() == {**original, "recorded_at": None, "location": None}
+    main.app.state.analysis_queue.submit.assert_called_once()
+
+
+def test_old_observation_starts_unknown_and_can_be_completed_after_migration():
+    with sqlite3.connect(main.DB_PATH) as db:
+        db.execute("CREATE TABLE recordings (id TEXT PRIMARY KEY, filename TEXT, file_path TEXT, "
+                   "status TEXT, uploaded_at TEXT, last_successful_analysis_at TEXT)")
+        db.execute("INSERT INTO recordings VALUES ('old','old.wav','old.wav','done','upload','analysis')")
+    path = "/recordings/old"
+    row, = client.get("/recordings").json()
+    assert row["recorded_at"] is None and row["location"] is None
+    results = client.get(f"{path}/detections").json()
+    assert client.patch(path, json={"recorded_at": "2025-06-11T05:30Z"}).status_code == 204
+    main.initialize_database(main.DB_PATH)
+    detail = client.get(path).json()
+    assert detail["recorded_at"] == "2025-06-11T05:30:00+00:00"
+    assert (detail["location"], detail["status"], detail["uploaded_at"]) == (None, "done", "upload")
+    assert client.get(f"{path}/detections").json() == results
+    main.app.state.analysis_queue.submit.assert_not_called()
+
+
+@pytest.mark.parametrize("bad", [
+    {"recorded_at": "2026-02-30T08:00Z"}, {"recorded_at": "2026-05-11T05:30"},
+    {"recorded_at": "1778486400"}, {"location": "X" * 201},
+])
+def test_invalid_context_never_saves_a_partial_upload_or_edit(bad):
+    files = {"file": ("wald.wav", create_test_wav(), "audio/wav")}
+    assert client.post("/recordings", files=files, data=bad).status_code == 422
+    assert client.get("/recordings").json() == []
+    assert not list(main.UPLOAD_DIR.glob("*.wav"))
+    main.app.state.analysis_queue.submit.assert_not_called()
+    path = "/recordings/" + client.post("/recordings", files=files).json()["id"]
+    before = client.get(path).json()
+    assert client.patch(path, json={"location": "Nordhang", **bad}).status_code == 422
+    assert client.get(path).json() == before
+
+
+def test_context_patch_requires_an_existing_recording_and_only_allows_observation_fields():
+    assert client.patch("/recordings/missing", json={"location": "Wiese"}).status_code == 404
+    assert client.patch("/recordings/missing", json={"status": "done"}).status_code == 422
 
 
 

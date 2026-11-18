@@ -149,6 +149,18 @@ Dieser manuelle Test lädt das echte Modell und führt eine echte Analyse aus.
 Er prüft den BirdNET-Adapter direkt; die Prozessisolation und das Zeitlimit der
 Backend-Warteschlange werden dabei nicht verwendet.
 
+## Zeitpunkt und Ort der Aufnahme
+
+Im Datenbestand öffnet **Aufnahmedaten** den Zeitpunkt und den Standort oder
+das Gebiet einer Aufnahme. Beide Felder lassen sich einzeln nachtragen,
+korrigieren oder leeren, auch bei älteren Aufnahmen. Die Ortszeit enthält den
+UTC-Versatz am Aufnahmeort, beispielsweise `2025-05-12 05:30+02:00`.
+
+Beim Upload über `POST /recordings` sind die Formularfelder `recorded_at` und
+`location` optional. Liste und Detailansicht der API liefern für unbekannte
+Angaben `null`. Ein `PATCH /recordings/{id}` mit `{"location": "Südufer"}`
+ändert nur den Standort. Ein explizites `null` leert das jeweilige Feld.
+
 ## Herkunft der Analyseergebnisse
 
 Silvanus speichert bei jeder erfolgreichen Analyse die Modellkennung und

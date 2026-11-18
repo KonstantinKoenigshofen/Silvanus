@@ -9,6 +9,11 @@ class RecordingTooLargeException implements Exception {
   const RecordingTooLargeException();
 }
 
+class RecordingContextException implements Exception {
+  final String message;
+  const RecordingContextException(this.message);
+}
+
 class RecordingDeleteException implements Exception {
   final int statusCode;
   final String message;
@@ -65,6 +70,35 @@ class RecordingsApi {
       }
       return Recording.fromJson(item);
     }).toList();
+  }
+
+  Future<void> updateRecordingContext(
+    String recordingId,
+    Map<String, String?> changes,
+  ) async {
+    final response = await sendApiRequest(
+      client: client,
+      buildRequest: (abortTrigger) =>
+          http.AbortableRequest(
+              'PATCH',
+              Uri.parse(
+                'http://127.0.0.1:8000/recordings/${Uri.encodeComponent(recordingId)}',
+              ),
+              abortTrigger: abortTrigger,
+            )
+            ..headers['content-type'] = 'application/json; charset=utf-8'
+            ..body = jsonEncode(changes),
+      timeout: requestTimeout,
+      timeoutMessage:
+          'Zeitüberschreitung beim Speichern der Aufnahmedaten. Bitte erneut versuchen.',
+    );
+    if (response.statusCode == 204) return;
+    throw RecordingContextException(switch (response.statusCode) {
+      404 => 'Die Aufnahme wurde inzwischen gelöscht.',
+      422 =>
+        'Bitte prüfe Datum, Uhrzeit und UTC-Versatz sowie die Länge des Standorts (maximal 200 Zeichen).',
+      _ => 'Speichern fehlgeschlagen (HTTP ${response.statusCode}).',
+    });
   }
 
   Future<void> deleteRecording(String recordingId) async {

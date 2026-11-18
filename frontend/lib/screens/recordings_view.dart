@@ -7,6 +7,7 @@ import '../services/api_request.dart';
 import '../services/audio_file_picker.dart';
 import '../widgets/analysis_results_dialog.dart';
 import '../widgets/recording_list_item.dart';
+import '../widgets/recording_context_dialog.dart';
 import '../widgets/recordings_table_layout.dart';
 import 'package:frontend/services/analysis_api.dart';
 
@@ -52,6 +53,19 @@ class _RecordingsViewState extends State<RecordingsView> {
     _recordingsController.removeListener(_onRecordingsChanged);
     _recordingsController.dispose();
     super.dispose();
+  }
+
+  Future<void> _editRecordingContext(Recording recording) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => RecordingContextDialog(
+        recording: recording,
+        onSave: (changes) =>
+            widget.api.updateRecordingContext(recording.id, changes),
+      ),
+    );
+    if (saved == true && mounted) await _refreshRecordings();
   }
 
   Future<bool?> _confirmDeleteRecording(Recording recording) async {
@@ -114,7 +128,7 @@ class _RecordingsViewState extends State<RecordingsView> {
     if (!mounted || outcome == null) return;
 
     if (outcome.shouldReload) {
-      unawaited(_refreshAfterUpload());
+      unawaited(_refreshRecordings());
     }
     final message = outcome.message;
     if (message != null) {
@@ -125,7 +139,7 @@ class _RecordingsViewState extends State<RecordingsView> {
   }
 
   /// Aktualisiert einen bereits geladenen Bestand ohne ihn auszublenden.
-  Future<void> _refreshAfterUpload() async {
+  Future<void> _refreshRecordings() async {
     if (!mounted) return;
     final background =
         _recordingsController.status == RecordingsLoadStatus.ready;
@@ -150,7 +164,7 @@ class _RecordingsViewState extends State<RecordingsView> {
         ),
         action: SnackBarAction(
           label: 'Erneut versuchen',
-          onPressed: () => unawaited(_refreshAfterUpload()),
+          onPressed: () => unawaited(_refreshRecordings()),
         ),
       ),
     );
@@ -421,6 +435,8 @@ class _RecordingsViewState extends State<RecordingsView> {
                             isStartingAnalysis: isStartingAnalysis,
                             isAnalysisPending: isAnalysisPending,
                             isDeleting: isDeleting,
+                            onEditContext: () =>
+                                _editRecordingContext(recording),
                             onDelete:
                                 _recordingsController.canDeleteRecording(
                                   recording,
