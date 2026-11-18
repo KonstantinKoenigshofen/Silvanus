@@ -13,6 +13,11 @@ from app.services import agent_factory
 from app.services.agent_protocol import AgentResponse
 from app.services.gemini_model import GeminiModel
 from app.repositories.recording_repository import create_recording
+from analysis_examples import TEST_PROVENANCE
+from app.services.agent_protocol import ModelTurn, ToolCall
+from app.services.agent_read_tools import AgentReadTools
+from app.services.agent_service import AgentService
+from app.workers.analysis_worker import AnalysisWorker
 
 
 def _queue(monkeypatch):
@@ -30,6 +35,44 @@ def _wav():
         output.setframerate(16000)
         output.writeframes(b"\0\0" * 160)
     return stream.getvalue()
+
+
+def test_chat_compares_old_and_new_success_with_their_original_settings(monkeypatch):
+    _queue(monkeypatch)
+
+    class Model:
+        async def complete(self, *, messages, tools):
+            if messages[-1].role == "user":
+                return ModelTurn(tool_calls=(ToolCall("list", "list_recordings", "{}"),))
+            rows = json.loads(messages[-1].content)["data"]["recordings"]
+            return ModelTurn(answer="Beide Aufnahmen wurden ausgewertet.",
+                             source_ids=tuple(row["source_id"] for row in rows))
+
+    monkeypatch.setattr(main.app.state, "agent_service_factory", lambda: AgentService(
+        model=Model(), read_tools=AgentReadTools(main.DB_PATH)))
+    inference = Mock()
+    worker = AnalysisWorker(inference, main.DB_PATH)
+    with TestClient(main.app) as client:
+        def analyze(filename, version, threshold):
+            uploaded = client.post("/recordings", files={"file": (filename, _wav(), "audio/wav")}).json()
+            inference.analyze_recording.return_value = {
+                "detections": [],
+                "provenance": {**TEST_PROVENANCE, "model_version": version,
+                               "settings": {"default_confidence_threshold": threshold}},
+            }
+            worker.process_recording(uploaded["id"], analysis_attempt_id=uploaded["analysis_attempt_id"])
+            return f"/recordings/{uploaded['id']}"
+
+        old = analyze("mai.wav", "2.4", 0.1)
+        original = client.get(f"{old}/detections").json()
+        analyze("juni.wav", "2.5", 0.4)
+        assert client.post(f"{old}/analyze", json={"reanalyze": True}).status_code == 409
+        response = client.post("/chat", json={"question": "Vergleiche Mai und Juni."})
+        assert response.status_code == 200
+        note = response.json()["comparison_note"]
+        for value in ("Modellversion", "2.4", "2.5", "Konfidenzschwelle", "0,1", "0,4"):
+            assert value in note
+        assert client.get(f"{old}/detections").json() == original
 
 
 def test_backend_without_a_gemini_key_keeps_health_upload_and_recordings_available(monkeypatch):
@@ -120,6 +163,7 @@ def test_real_http_endpoint_reads_sqlite_and_returns_sources_without_changing_th
             "recording_id": "r1", "filename": filename, "status": "uploaded",
             "uploaded_at": result["sources"][0]["data"]["uploaded_at"],
             "last_successful_analysis_at": None, "results_state": "none",
+            "analysis_provenance": None, "recorded_at": None, "location": None,
         },
     }]
     assert "private-internal" not in json.dumps(requests)

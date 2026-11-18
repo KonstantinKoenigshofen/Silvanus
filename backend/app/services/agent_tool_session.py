@@ -12,6 +12,7 @@ from app.services.agent_protocol import (
     ToolDefinition,
 )
 from app.services.agent_read_tools import AgentReadTools, AgentRecordingNotFoundError
+from app.services.analysis_comparison import comparison_note
 
 
 def _json(value: Any) -> str:
@@ -87,7 +88,7 @@ class AgentToolSession:
     def __init__(self, read_tools: AgentReadTools):
         self._tools = read_tools
         self._sources: dict[str, AgentSource] = {}
-        self._revisions: dict[str, tuple] = {}
+        self._revisions: dict[str, dict] = {}
         self._list_total: int | None = None
         self.read_attempted = False
 
@@ -137,24 +138,26 @@ class AgentToolSession:
         revisions = self._revisions.copy()
         total = self._list_total
 
-        def add(kind: Literal["recording_list", "recording", "detection"], values: dict) -> str:
+        def add(kind: Literal["recording_list", "recording", "detection"], values: dict,
+                recording_ids: tuple[str, ...]) -> str:
             source_id = f"S{len(sources) + 1}"
-            sources[source_id] = AgentSource(source_id, kind, _json(values))
+            sources[source_id] = AgentSource(source_id, kind, _json(values), recording_ids)
             return source_id
 
         def recording_source(recording: dict, counts: dict | None = None) -> str:
             identifier = recording["id"]
-            keys = ("filename", "status", "uploaded_at", "last_successful_analysis_at", "results_state")
-            revision = tuple(recording[key] for key in keys)
+            keys = ("filename", "status", "uploaded_at", "last_successful_analysis_at", "results_state",
+                    "recorded_at", "location", "analysis_provenance")
+            revision = {key: recording[key] for key in keys}
             if identifier in revisions and revisions[identifier] != revision:
                 raise AgentDataChangedError("Der Datenbestand hat sich während der Frage geändert.")
             revisions[identifier] = revision
-            values = {"recording_id": identifier, **{key: recording[key] for key in keys}}
+            values = {"recording_id": identifier, **revision}
             if counts is not None:
                 values.update({key: counts[key] for key in (
                     "total_detections", "matching_detections", "min_confidence",
                 )})
-            return add("recording", values)
+            return add("recording", values, (identifier,))
 
         if name == "list_recordings":
             if total is not None and total != data["total"]:
@@ -166,7 +169,7 @@ class AgentToolSession:
                 "offset": data["offset"],
                 "returned_count": len(data["recordings"]),
                 "has_more": data["has_more"],
-            })
+            }, tuple(row["id"] for row in data["recordings"]))
             for recording in data["recordings"]:
                 recording["source_id"] = recording_source(recording)
         else:
@@ -177,7 +180,7 @@ class AgentToolSession:
                     **detection["source"],
                     "species_name": detection["species_name"],
                     "confidence": detection["confidence"],
-                })
+                }, (data["recording"]["id"],))
         return _json({"ok": True, "data": data}), sources, revisions, total
 
     def response_sources(self, source_ids: tuple[str, ...]) -> tuple[AgentSource, ...]:
@@ -189,3 +192,7 @@ class AgentToolSession:
             return tuple(self._sources[identifier] for identifier in source_ids)
         except KeyError as error:
             raise AgentProtocolError("Das Modell hat eine unbekannte Quelle angegeben.") from error
+
+    def comparison_note(self, sources: tuple[AgentSource, ...]) -> str | None:
+        recording_ids = {identifier for source in sources for identifier in source.recording_ids}
+        return comparison_note(self._revisions[identifier] for identifier in recording_ids)

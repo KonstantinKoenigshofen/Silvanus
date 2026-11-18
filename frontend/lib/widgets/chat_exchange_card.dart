@@ -84,6 +84,15 @@ class ChatExchangeCard extends StatelessWidget {
                       response.answer,
                       style: text.bodyLarge?.copyWith(height: 1.6),
                     ),
+                    if (response.comparisonNote case final note?) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        'Vergleich der Analysebedingungen',
+                        style: text.titleSmall,
+                      ),
+                      const SizedBox(height: 4),
+                      SelectableText(note),
+                    ],
                     const SizedBox(height: 18),
                     ChatSources(
                       exchangeId: exchange.id,

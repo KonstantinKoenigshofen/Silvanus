@@ -27,8 +27,8 @@ class AgentReadRepository:
             if offset < total:
                 rows = connection.execute(
                     """
-                    SELECT id, filename, status, uploaded_at,
-                           last_successful_analysis_at
+                    SELECT id, filename, status, uploaded_at, recorded_at, location,
+                           last_successful_analysis_at, analysis_provenance
                     FROM recordings
                     ORDER BY uploaded_at DESC, id ASC
                     LIMIT ? OFFSET ?
@@ -48,8 +48,8 @@ class AgentReadRepository:
         with self._snapshot() as connection:
             row = connection.execute(
                 """
-                SELECT id, filename, status, uploaded_at,
-                       last_successful_analysis_at
+                SELECT id, filename, status, uploaded_at, recorded_at, location,
+                       last_successful_analysis_at, analysis_provenance
                 FROM recordings
                 WHERE id = ?
                 """,

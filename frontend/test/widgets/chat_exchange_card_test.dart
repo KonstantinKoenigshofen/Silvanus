@@ -91,6 +91,27 @@ void _expectLoadedIcon(WidgetTester tester, _IconBundle bundle) {
 }
 
 void main() {
+  testWidgets('zeigt den geprüften Vergleichshinweis direkt bei der Antwort', (
+    tester,
+  ) async {
+    const note =
+        'Die Konfidenzschwelle unterscheidet sich zwischen den Aufnahmen.';
+    final exchange = ChatExchange.answered(
+      id: 1,
+      question: 'Vergleiche die Aufnahmen.',
+      response: ChatResponse.fromJson({
+        'answer': 'Ergebnisse aus zwei Aufnahmen.',
+        'sources': [],
+        'comparison_note': note,
+      }),
+    );
+    try {
+      await _mount(tester, _IconBundle(_png), exchange);
+      expect(find.text(note), findsOneWidget);
+    } finally {
+      await _unmount(tester);
+    }
+  });
   testWidgets('zeigt das eigene PNG neben Name, Antwort und Quellenhinweis', (
     tester,
   ) async {

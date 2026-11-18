@@ -44,6 +44,7 @@ class ChatResponse(BaseModel):
 
     answer: str = Field(strict=True, min_length=1, max_length=12000)
     sources: list[ChatSource]
+    comparison_note: str | None = None
 
 
 class ChatErrorDetail(BaseModel):
@@ -68,6 +69,7 @@ def _failure(status_code: int, code: str, message: str) -> HTTPException:
 @router.post(
     "/chat",
     response_model=ChatResponse,
+    response_model_exclude_unset=True,
     responses={
         code: {"model": ChatErrorResponse}
         for code in (409, 500, 502, 503, 504)

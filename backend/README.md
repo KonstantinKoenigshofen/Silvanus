@@ -177,6 +177,21 @@ Ein Fehlversuch erhält die Angaben des vorherigen Erfolgs. Für Ergebnisse aus
 älteren Datenbanken liefert die API `null` und der Dialog zeigt
 „Analyseherkunft nicht erfasst“.
 
+## Vergleiche im Analyse-Chat
+
+Für eine Frage wie „Vergleiche die Aufnahmen vom Südufer im Mai und Juni“
+kann der konfigurierte Gemini-Chat Aufnahmezeit, Standort und gespeicherte
+Analyseherkunft über die Lesewerkzeuge abrufen. Bei einem Modell- oder
+Einstellungswechsel gelten die neuen Bedingungen für künftige Analysen.
+Jeder abgeschlossene Ergebnisstand behält seine Treffer und seine Herkunft.
+
+Für mehrere zitierte Aufnahmen mit Ergebnissen prüft das Backend Modellkennung,
+Modellversion, Paketversion, Modellformat, Laufzeit und die gespeicherten
+Einstellungen. Unterschiede und fehlende Herkunft erscheinen direkt bei der
+Chatantwort. Eine zitierte Bestandsseite zählt nur mit den dort gelesenen
+Aufnahmen. Mehrere Erkennungen aus derselben Aufnahme zählen einmal.
+Eine erfolgreiche Analyse mit null Treffern zählt ebenfalls mit.
+
 ## Analysezeitlimit und Herunterfahren
 
 Das Backend führt BirdNET in einem separaten Prozess aus. Das geladene Modell
