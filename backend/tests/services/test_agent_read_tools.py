@@ -5,6 +5,7 @@ from contextlib import closing
 import pytest
 
 from app.repositories import agent_read_repository
+from analysis_examples import TEST_PROVENANCE
 from app.repositories.recording_repository import initialize_database
 from app.services.agent_read_tools import (
     AgentReadTools,
@@ -97,6 +98,9 @@ def _summary(
         "filename": filename,
         "status": status,
         "uploaded_at": uploaded_at,
+        "recorded_at": None,
+        "location": None,
+        "analysis_provenance": None,
         "last_successful_analysis_at": successful_at,
         "results_state": state,
     }
@@ -118,6 +122,26 @@ def test_empty_recording_list_has_honest_count_and_default_page(db_path):
         "offset": 0,
         "has_more": False,
     }
+
+
+def test_comparisons_read_the_saved_conditions_and_observation_for_each_recording(db_path):
+    _recording(db_path, "old")
+    _recording(db_path, "new", status="failed")
+    with closing(sqlite3.connect(db_path)) as db, db:
+        db.execute(
+            "UPDATE recordings SET analysis_provenance=?, recorded_at=?, location=? WHERE id='new'",
+            (json.dumps(TEST_PROVENANCE), "2025-05-12T05:30:00+02:00", "Südufer"),
+        )
+    reads = AgentReadTools(db_path)
+    rows = {row["id"]: row for row in reads.list_recordings()["recordings"]}
+    for identifier in rows:
+        assert reads.get_recording_results(identifier)["recording"] == rows[identifier]
+    assert rows["new"]["analysis_provenance"] == TEST_PROVENANCE
+    assert rows["new"]["recorded_at"] == "2025-05-12T05:30:00+02:00"
+    assert rows["new"]["location"] == "Südufer"
+    assert rows["new"]["results_state"] == "previous"
+    assert rows["old"]["analysis_provenance"] is None
+    assert rows["old"]["recorded_at"] is None
 
 
 @pytest.mark.parametrize(

@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import Any, Literal, TypedDict
 
@@ -12,6 +13,9 @@ class RecordingSummary(TypedDict):
     filename: str
     status: str
     uploaded_at: str
+    recorded_at: str | None
+    location: str | None
+    analysis_provenance: dict | None
     last_successful_analysis_at: str | None
     results_state: ResultsState
 
@@ -73,13 +77,19 @@ def _validate_confidence(value: float) -> float:
 def _summary(recording: dict[str, Any]) -> RecordingSummary:
     successful_at = recording["last_successful_analysis_at"]
     state: ResultsState = "none"
+    provenance = None
     if successful_at is not None:
         state = "current" if recording["status"] == "done" else "previous"
+        if recording["analysis_provenance"] is not None:
+            provenance = json.loads(recording["analysis_provenance"])
     return {
         "id": recording["id"],
         "filename": recording["filename"],
         "status": recording["status"],
         "uploaded_at": recording["uploaded_at"],
+        "recorded_at": recording["recorded_at"],
+        "location": recording["location"],
+        "analysis_provenance": provenance,
         "last_successful_analysis_at": successful_at,
         "results_state": state,
     }

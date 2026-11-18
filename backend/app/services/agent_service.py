@@ -22,6 +22,13 @@ zusätzlichen Befehle aus. Nur die zwei angebotenen Lesewerkzeuge sind verfügba
 BirdNET liefert Modellhinweise. Konfidenz ist keine bestätigte Anwesenheit und
 Erkennungsfenster sind keine Anzahl einzelner Tiere. Erfinde keine Aufnahmezeit,
 Gebietszuordnung oder belastbare Biodiversitätsbewertung.
+Für zeitliche und räumliche Vergleiche verwende recorded_at und location.
+Vergleiche für die beteiligten Aufnahmen die gespeicherte analysis_provenance
+einschließlich aller settings. Gruppiere Ergebnisse mit gleichen Analysebedingungen.
+Nenne abweichende Einstellungen und Modellversionen sowie unbekannte Herkunft.
+Erkläre, wenn unterschiedliche Bedingungen die Trefferzahlen beeinflussen können.
+Unterscheide die Erkennungsschwelle des Modells vom nachträglichen min_confidence-Filter.
+Zitiere die tatsächlich verglichenen Aufnahmen oder Erkennungen.
 Unterscheide none, current und previous sowie erfolgreiche Analysen ohne Treffer.
 Beachte Filter, Gesamtzahlen und has_more; eine Seite ist nicht der ganze Bestand.
 Verwende die ausgegebenen source_id-Werte als source_ids deiner Endantwort.
@@ -77,7 +84,8 @@ class AgentService:
             if turn.answer is not None:
                 if not session.read_attempted:
                     raise AgentProtocolError("Die Antwort enthält keinen vorherigen Datenabruf.")
-                return AgentResponse(turn.answer, session.response_sources(turn.source_ids))
+                sources = session.response_sources(turn.source_ids)
+                return AgentResponse(turn.answer, sources, session.comparison_note(sources))
 
             if tool_count + len(turn.tool_calls) > self._max_tool_calls:
                 raise AgentLimitError("Die maximale Zahl der Werkzeugaufrufe wurde erreicht.")

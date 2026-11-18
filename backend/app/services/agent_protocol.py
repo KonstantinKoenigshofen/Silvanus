@@ -53,6 +53,8 @@ class AgentSource:
     source_id: str
     kind: Literal["recording_list", "recording", "detection"]
     data_json: str
+    # Umfang dieser Quelle im gelesenen Snapshot, auch bei paginierten Listen.
+    recording_ids: tuple[str, ...] = ()
 
     @property
     def data(self) -> dict[str, Any]:
@@ -66,9 +68,13 @@ class AgentSource:
 class AgentResponse:
     answer: str
     sources: tuple[AgentSource, ...]
+    comparison_note: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {"answer": self.answer, "sources": [source.to_dict() for source in self.sources]}
+        response = {"answer": self.answer, "sources": [source.to_dict() for source in self.sources]}
+        if self.comparison_note is not None:
+            response["comparison_note"] = self.comparison_note
+        return response
 
 
 class AgentServiceError(Exception):

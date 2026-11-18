@@ -7,6 +7,7 @@ import sqlite3
 from contextlib import closing, suppress
 
 import pytest
+from analysis_examples import TEST_PROVENANCE
 
 from app.repositories.recording_repository import initialize_database
 from app.services.agent_protocol import (
@@ -33,6 +34,9 @@ def _summary(identifier="r1", *, filename=None, status="done", success=SUCCESSFU
         "filename": filename or f"{identifier}.wav",
         "status": status,
         "uploaded_at": UPLOADED_AT,
+        "recorded_at": None,
+        "location": None,
+        "analysis_provenance": None,
         "last_successful_analysis_at": success,
         "results_state": (
             "none" if success is None else "current" if status == "done" else "previous"
@@ -213,6 +217,51 @@ def test_empty_overview_has_a_citable_zero_count():
     assert response.sources[0].data == {
         "total": 0, "limit": 20, "offset": 0, "returned_count": 0, "has_more": False,
     }
+
+
+@pytest.mark.parametrize("change,expected", [
+    ({"model_id": "other"}, "Modellkennung"), ({"model_version": "2"}, "Modellversion"),
+    ({"package_version": "2.0"}, "Paketversion"), ({"runtime": "onnx"}, "Laufzeit"),
+    ({"model_format": "onnx"}, "Modellformat"),
+    ({"settings": {"default_confidence_threshold": 0.5}}, "Konfidenzschwelle"),
+    ({"settings": {**TEST_PROVENANCE["settings"], "custom_species_list": None}}, "Artenliste"),
+    ({"settings": {**TEST_PROVENANCE["settings"], "future_option": 3}}, "future_option"),
+    (None, "Herkunft"), ({"settings": {}}, "Herkunft"),
+])
+def test_comparison_of_cited_list_page_explains_changed_or_unknown_conditions(change, expected):
+    old = {**_summary("old"), "analysis_provenance": TEST_PROVENANCE}
+    new = {**_summary("new"), "analysis_provenance": None if change is None else {**TEST_PROVENANCE, **change}}
+    response = _ask(
+        _Model(_call(), ModelTurn(answer="Zwei Aufnahmen.", source_ids=("S1",))),
+        _Reads(listing=_page([old, new])),
+    )
+    assert expected in response.to_dict()["comparison_note"]
+
+
+def test_comparison_uses_only_cited_recordings_and_counts_detection_sources_once():
+    first = {**_summary("first"), "analysis_provenance": TEST_PROVENANCE}
+    second = {**_summary("second"), "analysis_provenance": {**TEST_PROVENANCE, "model_version": "2"}}
+    rows = [first, second, _summary("legacy"), _summary("waiting", status="queued", success=None)]
+    def ask(*source_ids):
+        return _ask(_Model(_call(), _call("get_recording_results", {"recording_id": "first"}, call_id="c2"),
+                           ModelTurn(answer="Gespeicherte Ergebnisse.", source_ids=source_ids)),
+                    _Reads(listing=_page(rows), results=_result(first))).to_dict()
+
+    # S1 Liste; S2–S5 Aufnahmen; S6/S7 Ergebnis und Erkennung der ersten Aufnahme.
+    assert ask("S2", "S5", "S6", "S7").get("comparison_note") is None
+    assert "Modellversion" in ask("S7", "S3")["comparison_note"]
+    combined = ask("S1")["comparison_note"]
+    assert "Modellversion" in combined and "1 von 3" in combined
+
+
+def test_same_conditions_despite_different_times_and_json_key_order():
+    settings = {"top_k": 5, "options": {"a": 2, "b": 3}, "default_confidence_threshold": 0.2}
+    first = {**_summary("first"), "analysis_provenance": {**TEST_PROVENANCE, "settings": settings}}
+    reordered = {"default_confidence_threshold": 0.2, "options": {"b": 3, "a": 2}, "top_k": 5}
+    second = {**_summary("second", success=NEWER_AT), "analysis_provenance": {**TEST_PROVENANCE, "settings": reordered}}
+    answer = _ask(_Model(_call(), ModelTurn(answer="Zwei Quellen.", source_ids=("S1",))),
+                  _Reads(listing=_page([first, second])))
+    assert answer.to_dict().get("comparison_note") is None
 
 
 @pytest.mark.parametrize("status,success,state", [
@@ -509,6 +558,9 @@ def test_old_request_sources_cannot_be_reused_after_a_new_failed_lookup():
 
 
 @pytest.mark.parametrize("new_recording", [
+    {**_summary(), "location": "Südufer"},
+    {**_summary(), "recorded_at": "2026-05-12T05:30:00+02:00"},
+    {**_summary(), "analysis_provenance": TEST_PROVENANCE},
     _summary(filename="Renamed.wav"),
     _summary(success=NEWER_AT),
     _summary(status="processing"),

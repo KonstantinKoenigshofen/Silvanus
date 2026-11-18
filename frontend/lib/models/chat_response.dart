@@ -6,9 +6,14 @@ enum ChatSourceKind { recordingList, recording, detection }
 /// Antwort und Quellensnapshots genau eines POST-/chat-Aufrufs.
 class ChatResponse {
   final String answer;
+  final String? comparisonNote;
   final List<ChatSource> sources;
 
-  const ChatResponse._({required this.answer, required this.sources});
+  const ChatResponse._({
+    required this.answer,
+    required this.sources,
+    this.comparisonNote,
+  });
 
   factory ChatResponse.fromJson(Map<String, dynamic> json) {
     final answer = _text(json, 'answer', maxLength: 12000);
@@ -36,6 +41,9 @@ class ChatResponse {
     }
     return ChatResponse._(
       answer: answer,
+      comparisonNote: json['comparison_note'] == null
+          ? null
+          : _text(json, 'comparison_note'),
       sources: List<ChatSource>.unmodifiable(sources),
     );
   }
