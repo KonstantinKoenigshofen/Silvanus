@@ -37,6 +37,11 @@ class Recording {
   final RecordingStatus status;
   final String? rawStatus;
   final DateTime? uploadedAt;
+
+  /// ISO-Zeit mit dem UTC-Versatz am Aufnahmeort. DateTime.parse würde
+  /// den mitgelieferten Versatz bei der Umrechnung nach UTC verlieren.
+  final String? recordedAt;
+  final String? location;
   final DateTime? analysisQueuedAt;
   final String? currentAnalysisAttemptId;
   final String? lastCompletedAnalysisAttemptId;
@@ -47,6 +52,8 @@ class Recording {
     required this.status,
     required this.rawStatus,
     required this.uploadedAt,
+    required this.recordedAt,
+    required this.location,
     required this.analysisQueuedAt,
     required this.currentAnalysisAttemptId,
     required this.lastCompletedAnalysisAttemptId,
@@ -60,6 +67,8 @@ class Recording {
       status: RecordingStatus.fromValue(rawStatus),
       rawStatus: rawStatus,
       uploadedAt: _optionalDateTime(json, 'uploaded_at'),
+      recordedAt: _optionalString(json, 'recorded_at'),
+      location: _optionalString(json, 'location'),
       analysisQueuedAt: _optionalDateTime(json, 'analysis_queued_at'),
       currentAnalysisAttemptId: _optionalString(
         json,

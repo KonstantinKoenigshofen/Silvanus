@@ -10,6 +10,7 @@ class RecordingListItem extends StatelessWidget {
   final bool isAnalysisPending;
   final bool isDeleting;
   final VoidCallback? onDelete;
+  final VoidCallback? onEditContext;
   final VoidCallback? onStartAnalysis;
   final VoidCallback? onReanalyze;
   final VoidCallback? onShowResults;
@@ -21,6 +22,7 @@ class RecordingListItem extends StatelessWidget {
     required this.isAnalysisPending,
     this.isDeleting = false,
     this.onDelete,
+    this.onEditContext,
     this.onStartAnalysis,
     this.onReanalyze,
     this.onShowResults,
@@ -240,6 +242,11 @@ class RecordingListItem extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     );
     return [
+      OutlinedButton(
+        onPressed: isDeleting ? null : onEditContext,
+        style: style,
+        child: const Text('Aufnahmedaten'),
+      ),
       if (status == RecordingStatus.uploaded && !isQueued)
         OutlinedButton(
           onPressed: isDeleting ? null : onStartAnalysis,

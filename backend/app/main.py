@@ -3,13 +3,14 @@ import os
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import FastAPI, File, HTTPException, UploadFile, Request, Response, status
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile, Request, Response, status
 from pydantic import BaseModel
 from contextlib import asynccontextmanager
 from app.storage_paths import StoragePaths
 from app.repositories.recording_path_migration import migrate_recording_paths
 
 from app.api.chat import router as chat_router
+from app.api.recording_context import Location, RecordedAt, RecordingContextPatch
 from app.services.agent_factory import create_agent_service
 
 from app.services.audio_validator import (
@@ -26,6 +27,7 @@ from app.repositories.recording_repository import (
     create_recording,
     get_recording as find_recording,
     list_recordings,
+    update_recording_context,
     get_recording_analysis_metadata,
 )
 
@@ -178,7 +180,12 @@ def _enqueue_recording_analysis(
 
 
 @app.post("/recordings", status_code=201)
-def upload_recording(request: Request, file: UploadFile = File(...)):
+def upload_recording(
+    request: Request,
+    file: UploadFile = File(...),
+    recorded_at: RecordedAt | None = Form(None),
+    location: Location | None = Form(None),
+):
 
     # 1. Datei validieren
     try:
@@ -215,6 +222,8 @@ def upload_recording(request: Request, file: UploadFile = File(...)):
             recording_id=recording_id,
             filename=file.filename,
             file_path=Path(file_path.name),
+            recorded_at=recorded_at.isoformat() if recorded_at is not None else None,
+            location=location,
         )
 
     except Exception:
@@ -285,8 +294,20 @@ def read_recording(recording_id: str):
         "filename": recording["filename"],
         "status": recording["status"],
         "uploaded_at": recording["uploaded_at"],
+        "recorded_at": recording["recorded_at"],
+        "location": recording["location"],
         "current_analysis_attempt_id": recording["current_analysis_attempt_id"],
     }
+
+
+@app.patch("/recordings/{recording_id}", status_code=status.HTTP_204_NO_CONTENT)
+def edit_recording_context(recording_id: str, context: RecordingContextPatch) -> Response:
+    changes = context.model_dump(exclude_unset=True)
+    if context.recorded_at is not None:
+        changes["recorded_at"] = context.recorded_at.isoformat()
+    if not update_recording_context(DB_PATH, recording_id, changes):
+        raise HTTPException(status_code=404, detail="Aufnahme nicht gefunden")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @app.get("/recordings")
