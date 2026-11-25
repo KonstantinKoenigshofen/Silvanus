@@ -5,10 +5,10 @@ from contextlib import suppress
 import httpx
 import pytest
 
-from app.services.agent_protocol import AgentMessage, AgentModelError, AgentProtocolError, ToolCall
-from app.services.agent_service import AgentService
-from app.services.agent_tool_session import TOOL_DEFINITIONS
-from app.services.gemini_model import GeminiModel
+from app.services.agent.agent_protocol import AgentMessage, AgentModelError, AgentProtocolError, ToolCall
+from app.services.agent.agent_service import AgentService
+from app.services.agent.agent_tool_session import TOOL_DEFINITIONS
+from app.services.agent.gemini_model import GeminiModel
 
 
 KEY = "not-a-real-api-key"

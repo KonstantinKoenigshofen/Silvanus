@@ -4,7 +4,7 @@ from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from app.services.birdnet_parser import parse_birdnet_csv
+from app.services.birdnet.birdnet_parser import parse_birdnet_csv
 from app.analysis_result import AnalysisResult
 
 

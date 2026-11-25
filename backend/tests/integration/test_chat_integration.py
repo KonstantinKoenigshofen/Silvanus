@@ -9,14 +9,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main
-from app.services import agent_factory
-from app.services.agent_protocol import AgentResponse
-from app.services.gemini_model import GeminiModel
+from app.services.agent import agent_factory
+from app.services.agent.agent_protocol import AgentResponse
+from app.services.agent.gemini_model import GeminiModel
 from app.repositories.recording_repository import create_recording
 from analysis_examples import TEST_PROVENANCE
-from app.services.agent_protocol import ModelTurn, ToolCall
-from app.services.agent_read_tools import AgentReadTools
-from app.services.agent_service import AgentService
+from app.services.agent.agent_protocol import ModelTurn, ToolCall
+from app.services.agent.agent_read_tools import AgentReadTools
+from app.services.agent.agent_service import AgentService
 from app.workers.analysis_worker import AnalysisWorker
 
 

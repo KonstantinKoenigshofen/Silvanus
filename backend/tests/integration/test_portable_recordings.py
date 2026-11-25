@@ -12,8 +12,8 @@ import pytest
 
 from app import main
 from app.repositories.recording_repository import create_recording, get_recording
-from app.services.recording_analysis_service import RecordingAnalysisService
-from app.services.recording_deletion_service import delete_recording
+from app.services.recordings.recording_analysis_service import RecordingAnalysisService
+from app.services.recordings.recording_deletion_service import delete_recording
 
 
 def wav_bytes():

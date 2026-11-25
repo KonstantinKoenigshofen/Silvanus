@@ -261,7 +261,7 @@ def test_delete_restores_staged_audio_and_detections_when_sql_delete_fails(stora
 
 def test_delete_restores_staged_audio_if_database_commit_fails(storage, monkeypatch):
     # Import inside the test so the RED run still collects against old code.
-    service = importlib.import_module("app.services.recording_deletion_service")
+    service = importlib.import_module("app.services.recordings.recording_deletion_service")
     original_connect = sqlite3.connect
     failed_commit = Event()
 
@@ -327,7 +327,7 @@ def test_delete_keeps_success_after_commit_and_recovers_failed_stage_cleanup(sto
     ), "Deferred cleanup must be logged with the affected recording or path."
     _assert_other_unchanged(storage)
 
-    service = importlib.import_module("app.services.recording_deletion_service")
+    service = importlib.import_module("app.services.recordings.recording_deletion_service")
     service.recover_recording_deletions(storage.db, storage.directory)
     _assert_deleted(storage)
 
@@ -417,7 +417,7 @@ def test_delete_serializes_with_a_concurrent_analysis_request(storage, monkeypat
 
 
 def test_delete_normalizes_database_initialization_failure_to_503(storage, monkeypatch):
-    service = importlib.import_module("app.services.recording_deletion_service")
+    service = importlib.import_module("app.services.recordings.recording_deletion_service")
     before = _rows(storage)
     initialize = Mock(side_effect=OSError("simulated inaccessible database directory"))
     with monkeypatch.context() as patch:
@@ -429,7 +429,7 @@ def test_delete_normalizes_database_initialization_failure_to_503(storage, monke
 
 
 def test_delete_normalizes_opening_database_failure_to_503(storage, monkeypatch):
-    service = importlib.import_module("app.services.recording_deletion_service")
+    service = importlib.import_module("app.services.recordings.recording_deletion_service")
     before = _rows(storage)
     connect = Mock(side_effect=sqlite3.OperationalError("simulated database open failure"))
     with monkeypatch.context() as patch:
@@ -444,7 +444,7 @@ def test_delete_normalizes_opening_database_failure_to_503(storage, monkeypatch)
 
 
 def test_delete_normalizes_rollback_failure_after_sql_error_to_503(storage, monkeypatch):
-    service = importlib.import_module("app.services.recording_deletion_service")
+    service = importlib.import_module("app.services.recordings.recording_deletion_service")
     _execute(
         storage,
         "CREATE TRIGGER refuse_recording_deletion_before_rollback "

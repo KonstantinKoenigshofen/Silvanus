@@ -1,6 +1,6 @@
 import asyncio
 
-from app.services.agent_protocol import (
+from app.services.agent.agent_protocol import (
     AgentLimitError,
     AgentMessage,
     AgentModel,
@@ -11,8 +11,8 @@ from app.services.agent_protocol import (
     ModelTurn,
     ToolCall,
 )
-from app.services.agent_read_tools import AgentReadTools
-from app.services.agent_tool_session import AgentToolSession, TOOL_DEFINITIONS
+from app.services.agent.agent_read_tools import AgentReadTools
+from app.services.agent.agent_tool_session import AgentToolSession, TOOL_DEFINITIONS
 
 
 AGENT_INSTRUCTIONS = """Du bist der Silvanus-Assistent für gespeicherte Audioanalysen.

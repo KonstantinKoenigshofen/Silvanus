@@ -13,8 +13,8 @@ from tests.analysis_examples import analysis_result
 from app.repositories.analysis_job_repository import request_recording_analysis, recover_analysis_jobs
 from app.repositories.detection_repository import create_detection, list_detections
 from app.repositories.recording_repository import create_recording, get_recording
-from app.services.process_birdnet_service import ProcessBirdNETService
-from app.services.recording_analysis_service import RecordingAnalysisService
+from app.services.birdnet.process_birdnet_service import ProcessBirdNETService
+from app.services.recordings.recording_analysis_service import RecordingAnalysisService
 from app.services.backend_lock import backend_instance_lock
 from app.workers.analysis_queue import AnalysisQueue
 from app.workers.analysis_worker import AnalysisWorker

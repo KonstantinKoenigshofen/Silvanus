@@ -11,7 +11,7 @@ from app.repositories.recording_repository import (
 from app.repositories.detection_repository import (
     list_detections,
 )
-from app.services.recording_analysis_service import (
+from app.services.recordings.recording_analysis_service import (
     RecordingAnalysisService,
 )
 

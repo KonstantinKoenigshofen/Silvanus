@@ -3,9 +3,9 @@ from unittest.mock import Mock
 import birdnet
 
 from app import main
-from app.services.birdnet_service import BirdNETService
-from app.services.process_birdnet_service import ProcessBirdNETService, create_birdnet_service
-from app.services.recording_analysis_service import RecordingAnalysisService
+from app.services.birdnet.birdnet_service import BirdNETService
+from app.services.birdnet.process_birdnet_service import ProcessBirdNETService, create_birdnet_service
+from app.services.recordings.recording_analysis_service import RecordingAnalysisService
 from app.workers.analysis_queue import AnalysisQueue
 from app.workers.analysis_worker import AnalysisWorker
 

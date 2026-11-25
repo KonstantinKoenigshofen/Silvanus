@@ -3,13 +3,13 @@ import json
 
 import pytest
 
-from app.services.agent_protocol import (
+from app.services.agent.agent_protocol import (
     AgentMessage,
     AgentProtocolError,
     ModelTurn,
     ToolCall,
 )
-from app.services.agent_service import AgentService
+from app.services.agent.agent_service import AgentService
 
 
 class _Reads:

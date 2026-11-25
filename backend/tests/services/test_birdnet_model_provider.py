@@ -2,7 +2,7 @@
 import pytest
 from unittest.mock import Mock
 
-from app.services.birdnet_model_provider import (
+from app.services.birdnet.birdnet_model_provider import (
     BirdNETModelProvider,
 )
 

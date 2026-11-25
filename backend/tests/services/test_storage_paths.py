@@ -7,8 +7,8 @@ import pytest
 
 from app.storage_paths import StoragePaths, resolve_recording_path
 from app.repositories.recording_repository import create_recording
-from app.services.recording_analysis_service import RecordingAnalysisService
-from app.services.recording_deletion_service import delete_recording, RecordingDeletionConflict
+from app.services.recordings.recording_analysis_service import RecordingAnalysisService
+from app.services.recordings.recording_deletion_service import delete_recording, RecordingDeletionConflict
 
 
 def test_default_storage_is_relative_to_project_not_working_directory(tmp_path, monkeypatch):

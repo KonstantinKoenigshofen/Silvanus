@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.chat import router
-from app.services.agent_protocol import (
+from app.services.agent.agent_protocol import (
     AgentDataChangedError,
     AgentLimitError,
     AgentModelError,

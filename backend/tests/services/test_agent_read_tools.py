@@ -7,7 +7,7 @@ import pytest
 from app.repositories import agent_read_repository
 from analysis_examples import TEST_PROVENANCE
 from app.repositories.recording_repository import initialize_database
-from app.services.agent_read_tools import (
+from app.services.agent.agent_read_tools import (
     AgentReadTools,
     AgentRecordingNotFoundError,
 )

@@ -11,13 +11,13 @@ from app.repositories.recording_path_migration import migrate_recording_paths
 
 from app.api.chat import router as chat_router
 from app.api.recording_context import Location, RecordedAt, RecordingContextPatch
-from app.services.agent_factory import create_agent_service
+from app.services.agent.agent_factory import create_agent_service
 
-from app.services.audio_validator import (
+from app.services.recordings.audio_validator import (
     InvalidAudioError,
     validate_wav,
 )
-from app.services.file_storage import (
+from app.services.recordings.file_storage import (
     FileTooLargeError,
     save_recording,
 )
@@ -45,7 +45,7 @@ from app.repositories.analysis_job_repository import (
     recover_analysis_jobs,
 )
 from app.services.backend_lock import backend_instance_lock
-from app.services.recording_deletion_service import (
+from app.services.recordings.recording_deletion_service import (
     delete_recording,
     recover_recording_deletions,
     RecordingNotFoundError,
@@ -53,8 +53,8 @@ from app.services.recording_deletion_service import (
     RecordingDeletionError,
 )
 
-from app.services.process_birdnet_service import ProcessBirdNETService
-from app.services.recording_analysis_service import RecordingAnalysisService
+from app.services.birdnet.process_birdnet_service import ProcessBirdNETService
+from app.services.recordings.recording_analysis_service import RecordingAnalysisService
 from app.workers.analysis_worker import AnalysisWorker
 from app.workers.analysis_queue import AnalysisQueue
 

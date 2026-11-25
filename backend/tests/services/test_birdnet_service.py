@@ -1,11 +1,11 @@
 
 import pytest
-from app.services.birdnet_service import parse_birdnet_csv
+from app.services.birdnet.birdnet_service import parse_birdnet_csv
 
 from pathlib import Path
 from unittest.mock import Mock
 
-from app.services.birdnet_service import BirdNETService
+from app.services.birdnet.birdnet_service import BirdNETService
 
 
 def test_parse_birdnet_csv(tmp_path):

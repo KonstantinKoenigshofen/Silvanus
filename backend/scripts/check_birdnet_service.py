@@ -3,8 +3,8 @@ from pathlib import Path
 
 import birdnet
 
-from app.services.birdnet_service import BirdNETService
-from app.services.birdnet_model_provider import BirdNETModelProvider
+from app.services.birdnet.birdnet_service import BirdNETService
+from app.services.birdnet.birdnet_model_provider import BirdNETModelProvider
 
 
 def main():

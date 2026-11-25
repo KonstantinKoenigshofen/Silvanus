@@ -122,7 +122,7 @@ $env:GEMINI_API_KEY = [System.Net.NetworkCredential]::new('', $geminiSecret).Pas
 ```
 
 Optional lässt sich das Modell über `$env:GEMINI_MODEL` auswählen. Ohne diese
-Variable gilt der Standard aus `app/services/gemini_model.py`. Modellverfügbarkeit
+Variable gilt der Standard aus `app/services/agent/gemini_model.py`. Modellverfügbarkeit
 und Zugang zum Anbieter sind unabhängig von der Paketinstallation.
 Das Backend liest Prozess-Umgebungsvariablen; eine `.env`-Datei wird derzeit
 **nicht automatisch geladen**. Zugangsdaten gehören nicht ins Repository.

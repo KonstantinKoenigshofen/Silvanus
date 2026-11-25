@@ -4,14 +4,14 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.services.agent_protocol import (
+from app.services.agent.agent_protocol import (
     AgentDataChangedError,
     AgentLimitError,
     AgentModelError,
     AgentProtocolError,
     AgentTimeoutError,
 )
-from app.services.agent_service import AgentService
+from app.services.agent.agent_service import AgentService
 
 
 router = APIRouter(tags=["Chat"])

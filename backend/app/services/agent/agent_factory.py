@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from app.services.agent_read_tools import AgentReadTools
-from app.services.agent_service import AgentService
-from app.services.gemini_model import GeminiModel
+from app.services.agent.agent_read_tools import AgentReadTools
+from app.services.agent.agent_service import AgentService
+from app.services.agent.gemini_model import GeminiModel
 
 
 def create_agent_service(db_path: Path) -> AgentService:

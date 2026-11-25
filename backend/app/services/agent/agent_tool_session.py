@@ -4,15 +4,15 @@ import json
 import math
 from typing import Any, Literal
 
-from app.services.agent_protocol import (
+from app.services.agent.agent_protocol import (
     AgentDataChangedError,
     AgentProtocolError,
     AgentSource,
     ToolCall,
     ToolDefinition,
 )
-from app.services.agent_read_tools import AgentReadTools, AgentRecordingNotFoundError
-from app.services.analysis_comparison import comparison_note
+from app.services.agent.agent_read_tools import AgentReadTools, AgentRecordingNotFoundError
+from app.services.agent.analysis_comparison import comparison_note
 
 
 def _json(value: Any) -> str:

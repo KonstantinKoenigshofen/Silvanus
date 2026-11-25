@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from threading import Event, Lock
 import time
 
-from app.services.process_tree import WindowsJob, terminate_process_tree
+from app.services.birdnet.process_tree import WindowsJob, terminate_process_tree
 from app.analysis_result import AnalysisResult
 
 
@@ -26,7 +26,7 @@ class AnalysisProcessError(RuntimeError):
 
 def create_birdnet_service():
     # Import and load only inside the isolated process on its first job.
-    from app.services.birdnet_service import BirdNETService, MODEL_TYPE, MODEL_FORMAT, MODEL_RUNTIME
+    from app.services.birdnet.birdnet_service import BirdNETService, MODEL_TYPE, MODEL_FORMAT, MODEL_RUNTIME
     import birdnet
 
     return BirdNETService(model=birdnet.load(MODEL_TYPE, "2.4", MODEL_FORMAT, library=MODEL_RUNTIME))

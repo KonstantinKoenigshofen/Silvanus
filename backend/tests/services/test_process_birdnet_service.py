@@ -11,7 +11,7 @@ import pytest
 
 from tests.analysis_examples import analysis_result
 
-from app.services.process_birdnet_service import (
+from app.services.birdnet.process_birdnet_service import (
     AnalysisCancelledError,
     AnalysisProcessError,
     ProcessBirdNETService,

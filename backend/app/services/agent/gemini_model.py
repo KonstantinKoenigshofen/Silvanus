@@ -5,7 +5,7 @@ from typing import Any
 
 import httpx
 
-from app.services.agent_protocol import (
+from app.services.agent.agent_protocol import (
     AgentMessage, AgentModelError, ModelTurn, ToolCall, ToolDefinition,
 )
 

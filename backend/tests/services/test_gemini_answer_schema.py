@@ -4,9 +4,9 @@ import json
 import httpx
 import pytest
 
-from app.services.agent_protocol import AgentMessage, AgentModelError
-from app.services.agent_tool_session import TOOL_DEFINITIONS
-from app.services.gemini_model import GeminiModel
+from app.services.agent.agent_protocol import AgentMessage, AgentModelError
+from app.services.agent.agent_tool_session import TOOL_DEFINITIONS
+from app.services.agent.gemini_model import GeminiModel
 
 
 MESSAGES = (

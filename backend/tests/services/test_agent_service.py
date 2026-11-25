@@ -10,7 +10,7 @@ import pytest
 from analysis_examples import TEST_PROVENANCE
 
 from app.repositories.recording_repository import initialize_database
-from app.services.agent_protocol import (
+from app.services.agent.agent_protocol import (
     AgentDataChangedError,
     AgentLimitError,
     AgentModelError,
@@ -19,8 +19,8 @@ from app.services.agent_protocol import (
     ModelTurn,
     ToolCall,
 )
-from app.services.agent_read_tools import AgentReadTools, AgentRecordingNotFoundError
-from app.services.agent_service import AgentService
+from app.services.agent.agent_read_tools import AgentReadTools, AgentRecordingNotFoundError
+from app.services.agent.agent_service import AgentService
 
 
 UPLOADED_AT = "2026-10-30T08:00:00+00:00"
