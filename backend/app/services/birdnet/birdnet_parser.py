@@ -31,6 +31,8 @@ def time_to_seconds(time_string: str) -> float:
         ) from exc
 
 
+# Eine CSV-Zeile entspricht einem Modelltreffer. Die Sekunden seit Dateibeginn
+# werden später in SQLite gespeichert und im Ergebnisdialog angezeigt.
 def parse_birdnet_csv(csv_path: Path) -> list[dict]:
     """Liest und validiert BirdNET-Ergebnisse."""
 

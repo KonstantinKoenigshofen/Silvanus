@@ -11,6 +11,8 @@ from app.services.recordings.recording_analysis_service import RecordingAnalysis
 from app.services.recordings.recording_deletion_service import delete_recording, RecordingDeletionConflict
 
 
+# Der Test variiert das Arbeitsverzeichnis. Dadurch fällt auf, wenn relative
+# Pfade versehentlich vom Startort des Terminals statt vom Projektordner abhängen.
 def test_default_storage_is_relative_to_project_not_working_directory(tmp_path, monkeypatch):
     monkeypatch.delenv("SILVANUS_DATA_DIR", raising=False)
     monkeypatch.chdir(tmp_path)

@@ -364,6 +364,8 @@ def test_create_detections_saves_multiple_results(tmp_path):
 
 
 
+# Ein Fehler mitten in mehreren INSERTs darf keinen halben Ergebnissatz
+# hinterlassen. Deshalb wird nach dem Fehler nochmal aus der Datenbank gelesen.
 def test_create_detections_rolls_back_on_error(tmp_path):
     # Arrange
     db_path = tmp_path / "ecosense-test.db"

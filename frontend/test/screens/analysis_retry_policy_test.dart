@@ -14,6 +14,8 @@ http.Response _json(Object body, [int status = 200]) => http.Response(
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
 
+// Der vom Backend gemeldete Status entscheidet, welche Startaktion die
+// Aufnahmezeile anbietet. Der Test setzt denselben Bildschirm mit verschiedenen Statuswerten auf.
 void main() {
   for (final initial in ['uploaded', 'failed', 'done']) {
     testWidgets('$initial bietet nur den zulaessigen Analysestart an', (

@@ -43,6 +43,8 @@ Future<void> _flush(WidgetTester tester) async {
   await tester.pump();
 }
 
+// Die JSON-Beispiele variieren Ergebniszustand, Modellangaben und Treffer.
+// So wird geprüft, welche Angaben das Dart-Modell verlangt und welche fehlen dürfen.
 void main() {
   test(
     'Ergebnisherkunft wird fuer alle drei Werte unabhaengig von Treffern gelesen',

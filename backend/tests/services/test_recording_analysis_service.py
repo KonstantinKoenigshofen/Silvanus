@@ -192,6 +192,8 @@ def test_reanalysis_returns_new_results_without_saving(
 
 
 
+# Der Dienst soll die Treffer an seinen Aufrufer zurückgeben. Erst der Worker
+# schließt den Versuch ab und ersetzt die Ergebnisse in SQLite.
 def test_analyze_recording_returns_detections_without_saving(
     tmp_path,
 ):

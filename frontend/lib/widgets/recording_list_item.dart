@@ -228,6 +228,8 @@ class RecordingListItem extends StatelessWidget {
   List<Widget> _buildActions(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final status = recording.status;
+    // Direkt nach der Startbestätigung kann die Liste kurz noch uploaded melden.
+    // Die lokale Beobachtung sperrt in diesem Fenster einen weiteren Start.
     final isQueued =
         status == RecordingStatus.queued ||
         (status == RecordingStatus.uploaded && isAnalysisPending);

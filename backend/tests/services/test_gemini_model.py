@@ -54,6 +54,8 @@ class _EmptyReads:
         }
 
 
+# Der Test fängt den ausgehenden HTTP-Aufruf an Gemini ab. So kann er die
+# gesendeten Daten und die Übersetzung der Antwort ohne Anbieterzugang prüfen.
 def test_http_request_uses_backend_configuration_and_structured_answer():
     requests = []
 

@@ -99,6 +99,8 @@ Future<void> _dispose(WidgetTester tester, _Api api, _Client client) async {
   client.close();
 }
 
+// Die Tests bedienen den Chat über seine sichtbaren Felder und Schaltflächen.
+// Eine verspätete Antwort auf eine frühere Frage darf einen neueren Entwurf nicht löschen.
 void main() {
   testWidgets('öffnet den konfigurierten Chat ohne automatische Anfrage', (
     tester,

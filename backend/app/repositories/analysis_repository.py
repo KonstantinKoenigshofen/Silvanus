@@ -24,7 +24,8 @@ def complete_recording_analysis(
     with closing(sqlite3.connect(db_path)) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
 
-        # Alle Änderungen gehören zu einer Transaktion
+        # Status, Modellangaben und Treffer bilden einen Ergebnisstand. Scheitert ein
+        # einziger Schreibschritt, rollt SQLite die ganze Transaktion zurück.
         with connection:
 
             # 1. Aufnahme erfolgreich abschließen
@@ -104,7 +105,8 @@ def get_recording_analysis_snapshot(
     """Liest Analyse-Metadaten und Erkennungen konsistent."""
 
     with closing(sqlite3.connect(db_path)) as connection:
-        # Explizite Transaktion für einen gemeinsamen Snapshot
+        # Zwischen den beiden SELECTs könnte ein Worker fertig werden. BEGIN sorgt
+        # dafür, dass Status und Treffer aus demselben Datenbankstand stammen.
         with connection:
             connection.execute("BEGIN")
 

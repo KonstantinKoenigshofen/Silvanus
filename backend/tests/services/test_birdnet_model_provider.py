@@ -72,6 +72,8 @@ def test_failed_model_loading_can_be_retried():
     assert loader.call_count == 2
 
 
+# Mehrere gleichzeitige Aufrufer sollen dasselbe Modell erhalten. Deshalb ist
+# die Zahl der Aufrufe des Laders hier aussagekräftiger als die Zahl der Threads.
 def test_model_loaded_once_with_concurrent_requests():
     # Arrange
     fake_model = object()

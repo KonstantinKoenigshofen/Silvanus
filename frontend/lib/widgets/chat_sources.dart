@@ -85,6 +85,8 @@ class _SourceCard extends StatelessWidget {
     );
   }
 
+  // Die Quelle bringt ihre Daten aus der ursprünglichen Antwort mit. Zum Aufklappen
+  // braucht die Karte die Aufnahme deshalb nicht erneut vom Backend zu laden.
   List<Widget> _details(BuildContext context) {
     final value = source;
     if (value is ChatRecordingListSource) {

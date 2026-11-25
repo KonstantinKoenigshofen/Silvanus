@@ -119,6 +119,8 @@ void _expectFailure(
   expect(outcome.analysisToObserve, isNull);
 }
 
+// Auswahl, Upload und automatische Analyse sind drei getrennte Schritte. Ein
+// Abbruch im Dateidialog und ein Timeout nach dem Senden haben unterschiedliche Folgen.
 void main() {
   late _Harness harness;
   late RecordingsController controller;

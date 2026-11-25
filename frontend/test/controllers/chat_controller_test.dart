@@ -91,6 +91,8 @@ class _Harness {
   }
 }
 
+// Der Verlauf enthält bereits vor der Antwort einen wartenden Eintrag. Geprüft wird unter
+// anderem, was weitere Sendewünsche während dieser Wartezeit bewirken.
 void main() {
   late _Harness harness;
   late ChatController controller;

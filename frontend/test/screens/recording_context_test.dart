@@ -7,6 +7,8 @@ import 'package:frontend/services/recordings_api.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+// Ein geleertes Feld steht für eine Löschung. Der Test verfolgt die Bearbeitung
+// bis zum Speichern und prüft, wie sich ein ungültiger Zeitpunkt im Dialog korrigieren lässt.
 void main() {
   testWidgets(
     'Aufnahmedaten nachtragen, einzeln löschen und Änderungen verwerfen',

@@ -67,6 +67,8 @@ class ChatExchangeCard extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 12),
+                  // Der Controller aktualisiert denselben Verlaufseintrag, sobald die Anfrage
+                  // beendet ist. Beim Neuaufbau erscheint hier die passende Antwort oder Fehlermeldung.
                   if (exchange.status == ChatExchangeStatus.sending)
                     const Row(
                       children: [

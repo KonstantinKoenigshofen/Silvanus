@@ -19,6 +19,8 @@ class AnalysisWorker:
         analysis_attempt_id: str,
     ) -> int:
         """Verarbeitet nur den dauerhaft angeforderten Analyseversuch."""
+        # Die Queue übergibt beide IDs. Stimmen sie und wartet der Auftrag noch,
+        # wechselt sein Datenbankstatus von queued auf processing.
         claimed = claim_queued_analysis(
             db_path=self.db_path,
             recording_id=recording_id,
@@ -31,6 +33,7 @@ class AnalysisWorker:
 
         try:
             result = self.analysis_service.analyze_recording(recording_id)
+            # Erst nach der Berechnung öffnet das Repository die Schreibtransaktion für die Ergebnisse.
             return complete_recording_analysis(
                 db_path=self.db_path,
                 recording_id=recording_id,

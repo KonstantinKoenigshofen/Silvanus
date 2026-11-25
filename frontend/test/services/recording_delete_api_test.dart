@@ -48,6 +48,8 @@ Future<void> _withResponse(
   }
 }
 
+// Löschen kann auf dem Server gelungen sein, obwohl die Antwort ausbleibt.
+// Der Test prüft deshalb auch, dass der Client einen unklaren DELETE nicht automatisch wiederholt.
 void main() {
   test('akzeptiert HTTP 204 als erfolgreiches Löschen', () async {
     await _withResponse(http.Response('', 204), (api) async {

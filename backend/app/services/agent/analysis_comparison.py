@@ -40,6 +40,8 @@ def _differences(rows: list[dict], keys: Iterable[str], labels: dict[str, str]) 
     return differences
 
 
+# Der Hinweis für die Chatansicht wird aus den gespeicherten Analysebedingungen
+# der zitierten Aufnahmen gebildet. So ist er auch später an den gelesenen Stand gebunden.
 def comparison_note(recordings: Iterable[dict]) -> str | None:
     profiles = [row["analysis_provenance"] for row in recordings if row["results_state"] != "none"]
     if len(profiles) < 2:

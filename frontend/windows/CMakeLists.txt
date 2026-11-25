@@ -47,6 +47,8 @@ endfunction()
 
 # Flutter library and tool build rules.
 set(FLUTTER_MANAGED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter")
+# Flutter liefert Engine und Bibliotheken. Der Unterordner runner baut daraus
+# mit dem nativen Fensterprogramm die ausführbare Windows-App.
 add_subdirectory(${FLUTTER_MANAGED_DIR})
 
 # Application build; see runner/CMakeLists.txt.

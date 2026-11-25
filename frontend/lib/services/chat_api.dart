@@ -60,6 +60,8 @@ class ChatApi {
       );
     }
     try {
+      // Der Request enthält nur die aktuelle Frage. Gespeicherte Aufnahmen und ihre
+      // Ergebnisse liest der Agent über seine Werkzeuge im Backend.
       final response = await sendApiRequest(
         client: client,
         buildRequest: (abortTrigger) =>

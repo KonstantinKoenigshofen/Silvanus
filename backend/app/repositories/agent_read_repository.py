@@ -13,6 +13,8 @@ class AgentReadRepository:
     @contextmanager
     def _snapshot(self) -> Iterator[sqlite3.Connection]:
         uri = self._db_path.resolve().as_uri() + "?mode=ro"
+        # Die Verbindung öffnet SQLite im Lesemodus. Die Transaktion hält den Stand für
+        # alle Abfragen dieser Seite fest, auch wenn der Worker gerade neue Treffer speichert.
         with closing(sqlite3.connect(uri, uri=True)) as connection:
             connection.row_factory = sqlite3.Row
             with connection:
@@ -61,6 +63,8 @@ class AgentReadRepository:
             recording = dict(row)
             total, matching = 0, 0
             detections = []
+            # Gesamtzahl, Zahl oberhalb der Konfidenzschwelle und tatsächlich gelieferte
+            # Seite beantworten drei verschiedene Fragen über dieselbe Aufnahme.
             if recording["last_successful_analysis_at"] is not None:
                 counts = connection.execute(
                     """

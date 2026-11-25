@@ -5,6 +5,8 @@ from uuid import uuid4
 from contextlib import closing
 
 
+# Eine Erkennung beschreibt einen Modelltreffer in einem Zeitabschnitt der WAV.
+# Über recording_id lassen sich alle Treffer derselben Aufnahme wiederfinden.
 def create_detection(
     db_path: Path,
     recording_id: str,
@@ -128,6 +130,8 @@ def create_detections(
 
 
 
+# Hier wird nur die Trefferliste ersetzt. Beim Abschluss eines Worker-Auftrags
+# schreibt complete_recording_analysis zusätzlich Status und Modellangaben in derselben Transaktion.
 def replace_detections(
     db_path: Path,
     recording_id: str,

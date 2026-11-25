@@ -21,6 +21,8 @@ def available_analysis_queue(monkeypatch):
 client = TestClient(app)
 
 
+# Die Tests erzeugen selbst eine kleine lesbare WAV. Damit prüfen sie den
+# Dateiinhalt und den Formular-Upload ohne Mikrofon oder Beispieldatei.
 def create_test_wav():
     """Erstellt eine kleine gültige WAV-Datei im Speicher."""
     buffer = io.BytesIO()

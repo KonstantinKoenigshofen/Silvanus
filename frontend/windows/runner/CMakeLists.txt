@@ -6,6 +6,8 @@ project(runner LANGUAGES CXX)
 # work.
 #
 # Any new source files that you add to the application should be added here.
+# Die EXE enthält den nativen Einstiegspunkt, das Fenster und die Plugin-Anbindung.
+# Die sichtbaren Silvanus-Ansichten sind im Dart-Code unter lib definiert.
 add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "main.cpp"

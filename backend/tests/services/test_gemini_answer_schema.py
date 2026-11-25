@@ -49,6 +49,8 @@ def _schema_keys(value):
             yield from _schema_keys(child)
 
 
+# Die Struktur der Antwort wird an Gemini geschickt. Längengrenzen prüft der
+# Adapter beim Empfang, weshalb sie im Test separat am Backend überprüft werden.
 def test_provider_answer_schema_keeps_structure_without_size_constraints():
     requests = []
 

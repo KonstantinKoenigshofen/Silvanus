@@ -25,7 +25,7 @@ class AnalysisProcessError(RuntimeError):
 
 
 def create_birdnet_service():
-    # Import and load only inside the isolated process on its first job.
+    # Dieser Aufruf findet im Kindprozess beim ersten Auftrag statt. Der API-Start lädt dadurch noch kein Modell.
     from app.services.birdnet.birdnet_service import BirdNETService, MODEL_TYPE, MODEL_FORMAT, MODEL_RUNTIME
     import birdnet
 
@@ -33,6 +33,8 @@ def create_birdnet_service():
 
 
 def _write_json(path: Path, value) -> None:
+    # Erst die fertige Datei bekommt ihren endgültigen Namen. Der andere Prozess
+    # kann so beim Lesen keinen halb geschriebenen Auftrag oder Ergebnistext erwischen.
     staging = path.with_suffix(".tmp")
     staging.write_text(json.dumps(value, allow_nan=False), encoding="utf-8")
     staging.replace(path)
@@ -45,6 +47,8 @@ def _serve(directory: str, service_factory) -> None:
     request = root / "request.json"
     result = root / "result.json"
     service = None
+    # Hier läuft der Kindprozess. Er liest einen WAV-Pfad aus request.json und legt
+    # die Antwort in result.json ab. Das geladene Modell bleibt für den nächsten Auftrag im Speicher.
     while True:
         if not request.exists():
             time.sleep(0.05)
@@ -106,6 +110,8 @@ class ProcessBirdNETService:
         with self._lock:
             if self._cancelled.is_set():
                 raise AnalysisCancelledError("Analyse wegen Backend-Stopp abgebrochen")
+            # Das Zeitlimit beginnt schon vor einem möglichen Prozessstart. Auch das erste
+            # Laden des Modells muss also innerhalb dieser Frist fertig werden.
             deadline = time.monotonic() + self.timeout_seconds
             try:
                 self._start()
@@ -128,6 +134,8 @@ class ProcessBirdNETService:
                         raise AnalysisProcessError("BirdNET-Prozess unerwartet beendet")
                     self._cancelled.wait(min(0.05, max(0, deadline - time.monotonic())))
             except BaseException:
+                # Nach einem Fehler räumt das Backend Prozess und Austauschdateien gemeinsam
+                # auf. Der nächste Auftrag startet so mit einem frischen Kindprozess.
                 self._discard()
                 raise
 

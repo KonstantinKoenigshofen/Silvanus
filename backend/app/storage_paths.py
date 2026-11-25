@@ -12,6 +12,7 @@ class StoragePaths:
 
     @classmethod
     def from_environment(cls, project_root: Path):
+        # SILVANUS_DATA_DIR kann Datenbank und Audiodateien zusammen an einen anderen Ort verlegen.
         configured = os.environ.get("SILVANUS_DATA_DIR")
         if configured is None:
             return cls(project_root.resolve() / "data")
@@ -47,6 +48,8 @@ def resolve_recording_path(upload_dir: Path, recording_id: str, stored_path: str
     Current-directory absolute paths remain readable for old data until the
     startup migration. Relocated absolute paths must be migrated first.
     """
+    # Aus Ordner und Aufnahme-ID ergibt sich der erwartete Pfad. Der Datenbankwert
+    # darf nur auf genau diese Datei verweisen.
     name = recording_file_name(recording_id)
     expected = Path(upload_dir).resolve() / name
     if not isinstance(stored_path, str) or contains_parent_reference(stored_path):
@@ -54,7 +57,7 @@ def resolve_recording_path(upload_dir: Path, recording_id: str, stored_path: str
     stored = Path(stored_path)
     if stored_path != name and not (stored.is_absolute() and stored == expected):
         raise ValueError("Die Audiodatei liegt nicht am erwarteten Speicherort.")
-    # Do not resolve the file itself: that would follow symlinks outside storage.
+    # lstat prüft den Verzeichniseintrag selbst. Ein Link auf eine fremde Audiodatei wird so erkannt.
     try:
         mode = expected.lstat().st_mode
     except FileNotFoundError:

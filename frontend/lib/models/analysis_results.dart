@@ -84,6 +84,8 @@ class AnalysisResults {
   });
 
   factory AnalysisResults.fromJson(Map<String, dynamic> json) {
+    // Eine leere Trefferliste kann auch das Ergebnis einer erfolgreichen Analyse
+    // sein. results_state sagt der Oberfläche, welcher Fall tatsächlich vorliegt.
     final resultsState = switch (json['results_state']) {
       'none' => AnalysisResultsState.none,
       'current' => AnalysisResultsState.current,

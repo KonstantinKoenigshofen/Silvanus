@@ -7,6 +7,8 @@ from app.services.birdnet.birdnet_service import BirdNETService
 from app.services.birdnet.birdnet_model_provider import BirdNETModelProvider
 
 
+# Manueller Durchlauf mit einer echten WAV-Datei. So lassen sich Modellladen,
+# Vorhersage und Einlesen des Ergebnisses unabhängig vom HTTP-Server nachvollziehen.
 def main():
     project_root = Path(__file__).resolve().parents[2]
 

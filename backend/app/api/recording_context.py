@@ -10,10 +10,12 @@ def require_calendar_timestamp(value: object) -> str:
     return value
 
 
+# Upload und spätere Bearbeitung verwenden dieselben Regeln für Aufnahmezeit und Ortsangabe.
 RecordedAt = Annotated[AwareDatetime, BeforeValidator(require_calendar_timestamp)]
 Location = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
+# Bei einem PATCH darf der Client auch nur eines der beiden Felder senden.
 class RecordingContextPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

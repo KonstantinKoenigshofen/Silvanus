@@ -10,6 +10,8 @@ from app.workers.analysis_queue import AnalysisQueue
 from app.workers.analysis_worker import AnalysisWorker
 
 
+# Das Erzeugen der Queue gehört zum Serverstart. Das Laden des großen Modells
+# gehört zum ersten Auftrag im Kindprozess. Der Test prüft diese Trennung.
 def test_factory_builds_queue_without_loading_birdnet(tmp_path, monkeypatch):
     db_path = tmp_path / "silvanus-test.db"
     monkeypatch.setattr(main, "DB_PATH", db_path)

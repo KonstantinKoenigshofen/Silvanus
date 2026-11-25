@@ -9,6 +9,8 @@ from app.repositories.analysis_repository import complete_recording_analysis
 from app.repositories.recording_repository import create_recording, get_recording
 
 
+# Nach dem Abschluss verbindet die letzte Versuchs-ID den gespeicherten Status
+# mit genau dem Auftrag, auf dessen Ende das Frontend wartet.
 def test_successful_analysis_saves_attempt_id(tmp_path):
     db_path = tmp_path / "test.sqlite"
     create_recording(

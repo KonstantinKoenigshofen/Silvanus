@@ -3,6 +3,8 @@ from fastapi.testclient import TestClient
 from app import main
 
 
+# Eine unbekannte Aufnahme muss sofort nach dem Start regulär mit 404 beantwortet
+# werden können. Das setzt voraus, dass die nötigen Tabellen schon existieren.
 def test_detections_returns_404_with_a_fresh_database():
     assert not main.DB_PATH.exists()
 

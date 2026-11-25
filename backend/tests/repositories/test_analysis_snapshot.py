@@ -85,6 +85,8 @@ def test_snapshot_returns_metadata_and_detections_together(
 
 
 
+# Ein Schreibvorgang zwischen zwei Leseabfragen stellt die kritische Reihenfolge
+# nach. Metadaten und Treffer müssen noch denselben Analysestand beschreiben.
 def test_snapshot_stays_consistent_during_concurrent_write(
     tmp_path,
     monkeypatch,

@@ -7,6 +7,8 @@ import 'package:http/testing.dart';
 import 'package:frontend/services/recordings_api.dart';
 import 'package:frontend/models/recording.dart';
 
+// Die Prüfung schaut in den gesendeten Multipart-Request. Dadurch lässt sich
+// nachvollziehen, wie Dateiname und WAV-Bytes das Formularfeld des Backends erreichen.
 void main() {
   test('uploadRecording sends WAV file to backend', () async {
     // Arrange: Backend simulieren

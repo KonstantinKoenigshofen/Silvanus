@@ -9,6 +9,8 @@
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
+// Diese Spezialisierung von Win32Window besitzt die Flutter-Ansicht und gibt
+// Windows-Nachrichten an die Engine und ihre Plugins weiter.
 class FlutterWindow : public Win32Window {
  public:
   // Creates a new FlutterWindow hosting a Flutter view running |project|.

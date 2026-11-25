@@ -65,6 +65,8 @@ Future<void> _withScreen(
   }
 }
 
+// Der Server kann zwischen zwei Listenabrufen mehrere Statuswechsel durchlaufen.
+// Die Tests lassen Zwischenstände aus, wie es beim echten Polling vorkommen kann.
 void main() {
   for (final terminal in ['done', 'failed']) {
     testWidgets(

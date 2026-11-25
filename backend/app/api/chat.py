@@ -14,6 +14,7 @@ from app.services.agent.agent_protocol import (
 from app.services.agent.agent_service import AgentService
 
 
+# main.py bindet diesen Router in die App ein. Hier steht der HTTP-Vertrag für den Chat.
 router = APIRouter(tags=["Chat"])
 AgentServiceFactory = Callable[[], AgentService]
 
@@ -92,6 +93,7 @@ async def ask_chat(
         raise _failure(500, "chat_failed", "Die Frage konnte gerade nicht bearbeitet werden.") from error
 
     try:
+        # Der Dienst liefert Text und Quellen. Pydantic prüft die Antwort, bevor FastAPI sie an Flutter sendet.
         response = await service.ask(payload.question)
         return ChatResponse.model_validate(response.to_dict())
     except AgentTimeoutError as error:

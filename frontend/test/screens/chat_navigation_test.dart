@@ -47,6 +47,8 @@ Future<void> _mount(WidgetTester tester, http.Client client) async {
   await tester.pumpAndSettle();
 }
 
+// Die Tests wechseln die Ansicht während bestehender Chatvorgänge. So wird
+// sichtbar, ob Entwurf, ausstehende Antwort und Verlauf am Bildschirmwechsel hängen.
 void main() {
   testWidgets(
     'Chat-Verdrahtung bewahrt Entwurf und Antwort über Tabwechsel ohne zusätzliche Requests',

@@ -57,6 +57,8 @@ sealed class ChatSource {
 
   ChatSourceKind get kind;
 
+  // Der Wert kind aus der Python-API bestimmt, welche Felder zur Quelle gehören.
+  // Ein einzelner Treffer enthält zum Beispiel das Zeitfenster innerhalb der WAV.
   factory ChatSource.fromJson(Map<String, dynamic> json) {
     final sourceId = _text(json, 'source_id', maxLength: 200);
     final data = json['data'];

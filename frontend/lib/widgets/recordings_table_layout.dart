@@ -11,6 +11,8 @@ class RecordingTableLayout {
   static const double actionsWidth = 440;
   static const double gap = 16;
 
+  // Bei schmalem Fenster oder größerer Schrift wechselt die Liste zur kompakten
+  // Ansicht, damit Dateiname und Bedienknöpfe weiterhin Platz haben.
   static bool useColumns(BuildContext context, double width) =>
       width >= 1200 && MediaQuery.textScalerOf(context).scale(14) <= 18;
 }

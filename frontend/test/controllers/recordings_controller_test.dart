@@ -75,6 +75,8 @@ class _Harness {
   }
 }
 
+// Listenabrufe können in anderer Reihenfolge ankommen, als sie gestartet wurden.
+// Die Tests geben ältere Antworten gezielt erst nach dem neueren Abruf frei.
 void main() {
   late _Harness harness;
   late RecordingsController controller;

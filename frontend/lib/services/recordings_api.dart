@@ -64,6 +64,8 @@ class RecordingsApi {
         'Für die Aufnahmenliste wird ein JSON-Array erwartet.',
       );
     }
+    // Hier endet die Verarbeitung von rohem JSON. Der Controller erhält eine Liste
+    // aus Recording-Objekten und kann direkt mit deren Feldern arbeiten.
     return data.map((item) {
       if (item is! Map<String, dynamic>) {
         throw const FormatException('Eine Aufnahme muss ein JSON-Objekt sein.');
@@ -153,6 +155,8 @@ class RecordingsApi {
           Uri.parse('http://127.0.0.1:8000/recordings'),
           abortTrigger: abortTrigger,
         );
+        // FastAPI erwartet beim Upload ein Formularfeld namens file. Es enthält die
+        // WAV-Bytes und den ursprünglichen Dateinamen.
         request.files.add(
           http.MultipartFile.fromBytes('file', bytes, filename: filename),
         );

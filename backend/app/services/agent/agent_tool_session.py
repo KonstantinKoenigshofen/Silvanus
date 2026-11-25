@@ -23,6 +23,8 @@ _PAGE_PROPERTIES = {
     "limit": {"type": "integer", "minimum": 1, "maximum": 100},
     "offset": {"type": "integer", "minimum": 0},
 }
+# Diese Beschreibungen erhält das Modell. execute ordnet die zwei erlaubten Namen
+# später den tatsächlichen Python-Methoden für den Datenbankzugriff zu.
 TOOL_DEFINITIONS = (
     ToolDefinition(
         "list_recordings",
@@ -110,6 +112,8 @@ class AgentToolSession:
 
         self.read_attempted = True
         try:
+            # SQLite liest synchron. Im separaten Thread kann der Server währenddessen
+            # weitere asynchrone Anfragen bearbeiten.
             result = await asyncio.to_thread(function, **arguments)
         except AgentRecordingNotFoundError:
             if arguments.get("recording_id") in self._revisions:
@@ -149,6 +153,8 @@ class AgentToolSession:
             keys = ("filename", "status", "uploaded_at", "last_successful_analysis_at", "results_state",
                     "recorded_at", "location", "analysis_provenance")
             revision = {key: recording[key] for key in keys}
+            # Wurde dieselbe Aufnahme in einer früheren Runde anders gelesen, würden sich
+            # Aussagen auf zwei Datenstände stützen. In diesem Fall bricht die Sitzung ab.
             if identifier in revisions and revisions[identifier] != revision:
                 raise AgentDataChangedError("Der Datenbestand hat sich während der Frage geändert.")
             revisions[identifier] = revision
@@ -189,6 +195,8 @@ class AgentToolSession:
         if len(set(source_ids)) != len(source_ids) or (self._sources and not source_ids):
             raise AgentProtocolError("Die Quellenangaben des Modells fehlen oder sind doppelt.")
         try:
+            # Das Modell liefert nur Kennungen. Inhalt und Reihenfolge der zurückgegebenen
+            # Belege ergeben sich aus der Auswahl und den zuvor registrierten Quellen.
             return tuple(self._sources[identifier] for identifier in source_ids)
         except KeyError as error:
             raise AgentProtocolError("Das Modell hat eine unbekannte Quelle angegeben.") from error

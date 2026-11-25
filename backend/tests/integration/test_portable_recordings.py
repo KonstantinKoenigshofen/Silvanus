@@ -26,6 +26,8 @@ def wav_bytes():
     return buffer.getvalue()
 
 
+# Für den Umzug ist entscheidend, was SQLite speichert. Erst beim Zugriff wird
+# der Dateiname mit dem aktuell eingestellten Aufnahmeordner verbunden.
 def test_new_upload_stores_only_the_managed_filename(monkeypatch):
     queue = Mock()
     queue.submit.return_value = True

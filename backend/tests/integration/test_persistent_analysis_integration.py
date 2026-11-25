@@ -45,6 +45,8 @@ def save_queued_recording(recording_id, attempt_id):
     return path
 
 
+# Beim Neustart wird die Queue aus SQLite wieder aufgebaut. An der unveränderten
+# Versuchs-ID erkennt der Test, dass derselbe wartende Auftrag fortgesetzt wird.
 def test_restart_replays_saved_job_without_new_upload_or_new_attempt(inference, wait_for_analysis):
     paths, expected, loader = inference
     path = save_queued_recording("survivor", "persisted-attempt")

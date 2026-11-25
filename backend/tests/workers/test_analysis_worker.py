@@ -554,6 +554,8 @@ def test_failed_reanalysis_preserves_previous_results(tmp_path):
     assert timestamp == old_timestamp
 
 
+# Ein verspäteter Worker kann noch ein Ergebnis oder einen Fehler melden.
+# Beides darf den inzwischen aktiven Versuch mit neuer Kennung nicht überschreiben.
 @pytest.mark.parametrize("inference_fails", [False, True])
 def test_stale_worker_cannot_complete_or_fail_a_newer_attempt(tmp_path, inference_fails):
     db_path = tmp_path / "stale.db"

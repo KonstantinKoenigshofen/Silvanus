@@ -34,5 +34,6 @@ class RecordingAnalysisService:
         # 2. Dateipfad ermitteln
         audio_path = resolve_recording_path(self.upload_dir, recording_id, recording["file_path"])
 
-        # 3. BirdNET-Analyse ausführen
+        # Ab hier braucht BirdNET nur noch den Dateipfad. Das zurückgegebene Ergebnis
+        # geht an den Worker, der Treffer und Analysezustand gemeinsam speichert.
         return self.birdnet_service.analyze(audio_path)

@@ -32,4 +32,6 @@ def validate_wav(
         ) from exc
 
     finally:
+        # Beim Speichern wird derselbe Stream erneut gelesen. Zurückspulen
+        # sorgt dafür, dass dabei auch der WAV-Header mitkopiert wird.
         audio_stream.seek(0)

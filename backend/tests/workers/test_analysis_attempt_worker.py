@@ -7,6 +7,8 @@ from app.repositories.recording_repository import create_recording, get_recordin
 from app.workers.analysis_worker import AnalysisWorker
 
 
+# Die Aufnahme-ID bleibt auch bei Wiederholungen gleich. Geprüft wird hier
+# deshalb ausdrücklich die Versuchs-ID, die der Worker beim Abschluss speichert.
 def test_worker_saves_attempt_id_after_success(tmp_path):
     db_path = tmp_path / "worker_attempt.sqlite"
     create_recording(

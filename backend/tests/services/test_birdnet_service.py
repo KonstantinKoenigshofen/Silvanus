@@ -8,6 +8,8 @@ from unittest.mock import Mock
 from app.services.birdnet.birdnet_service import BirdNETService
 
 
+# Eine kleine CSV steht für den Export des Modells. Art, Zeitfenster und
+# Konfidenz lassen sich damit unabhängig von einer echten Audioberechnung prüfen.
 def test_parse_birdnet_csv(tmp_path):
     # Arrange: Simulierte BirdNET-Ergebnisse
     csv_file = tmp_path / "predictions.csv"

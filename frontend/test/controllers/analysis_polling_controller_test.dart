@@ -177,6 +177,8 @@ Future<void> _withController(
   }
 }
 
+// Sobald ein Analyseversuch beobachtet wird, fragt der Controller die Liste per Timer ab.
+// Die Tests lassen die Zeit gezielt vorrücken und liefern passende Statuswechsel.
 void main() {
   for (final localStart in [false, true]) {
     for (final terminal in ['done', 'failed']) {

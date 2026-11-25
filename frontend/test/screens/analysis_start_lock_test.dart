@@ -71,6 +71,8 @@ Future<void> _withScreen(
   }
 }
 
+// Zwei Klicks können eintreffen, bevor Flutter den Knopf neu gezeichnet hat.
+// Auch dann darf die Aktion nur einen Startauftrag absenden.
 void main() {
   for (final status in ['uploaded', 'failed']) {
     final label = status == 'uploaded'

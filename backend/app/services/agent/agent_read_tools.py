@@ -75,6 +75,8 @@ def _validate_confidence(value: float) -> float:
 
 
 def _summary(recording: dict[str, Any]) -> RecordingSummary:
+    # Die Uhrzeit des letzten Erfolgs unterscheidet eine Analyse mit null Treffern
+    # von einer Aufnahme, für die bisher gar kein Ergebnis vorliegt.
     successful_at = recording["last_successful_analysis_at"]
     state: ResultsState = "none"
     provenance = None
@@ -146,6 +148,8 @@ class AgentReadTools:
             state: Literal["current", "previous"] = (
                 "current" if recording["status"] == "done" else "previous"
             )
+            # Zu jedem Treffer gehören die Aufnahme und die Sekunden innerhalb der WAV.
+            # Mit diesen Angaben kann der Chat auf eine konkrete Stelle verweisen.
             for row in snapshot["detections"]:
                 detections.append({
                     "species_name": row["species_name"],

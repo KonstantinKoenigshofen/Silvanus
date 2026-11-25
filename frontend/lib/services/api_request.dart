@@ -19,6 +19,8 @@ Future<http.Response> sendApiRequest({
   required Duration timeout,
   required String timeoutMessage,
 }) {
+  // Der Completer verbindet das Zeitlimit mit der konkreten HTTP-Anfrage.
+  // Sobald er abgeschlossen wird, erhält die Anfrage ihr Abbruchsignal.
   final abort = Completer<void>();
 
   Future<http.Response> sendAndRead() async {

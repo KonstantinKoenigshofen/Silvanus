@@ -42,6 +42,8 @@ class _TrackingClient extends MockClient {
   }
 }
 
+// Auch nach den Antwortheadern kann der Datenstrom stehen bleiben. Deshalb
+// messen die Tests die Frist bis zum vollständig eingelesenen Antwortinhalt.
 void main() {
   testWidgets('Listenabruf endet nach 10 Sekunden; Client bleibt nutzbar', (
     tester,

@@ -11,6 +11,8 @@ from app.repositories.recording_repository import (
 )
 
 
+# Die Route soll den Auftrag annehmen, bevor ein Ergebnis vorliegt. Eine simulierte
+# Queue macht sichtbar, welche Aufnahme-ID und Versuchs-ID die Route weitergibt.
 def test_start_analysis_queues_uploaded_recording(
     tmp_path,
     monkeypatch,

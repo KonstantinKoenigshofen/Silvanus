@@ -41,6 +41,8 @@ def insert_recording_with_status(db_path, recording_id, status):
         )
 
 
+# Erst die Übernahme durch den Worker macht aus queued den Zustand processing.
+# Die Prüfung vergleicht den gespeicherten Stand vor und nach diesem Übergang.
 def test_claim_queued_recording_changes_status_to_processing(tmp_path):
     db_path = tmp_path / "silvanus-test.db"
     insert_recording_with_status(db_path, "recording-123", "uploaded")

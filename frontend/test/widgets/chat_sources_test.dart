@@ -107,6 +107,8 @@ Future<void> _expand(WidgetTester tester, int exchangeId) async {
   await tester.pumpAndSettle();
 }
 
+// Quellenkennungen gelten innerhalb genau einer Antwort. Zwei Karten mit derselben
+// Kennung müssen sich unabhängig voneinander öffnen lassen.
 void main() {
   testWidgets('eine Antwort ohne Quellen zeigt keinen leeren Aufklapper', (
     tester,

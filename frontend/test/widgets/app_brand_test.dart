@@ -67,6 +67,8 @@ Future<void> _unmount(WidgetTester tester) async {
   PaintingBinding.instance.imageCache.clearLiveImages();
 }
 
+// Die Tests prüfen das Logo mit gültigem und fehlerhaftem Bildmaterial.
+// Auch beim Wechsel zur Ersatzdarstellung soll der Name für Screenreader verständlich bleiben.
 void main() {
   testWidgets('laedt das eigene PNG ohne zusaetzlichen Schriftzug', (
     tester,

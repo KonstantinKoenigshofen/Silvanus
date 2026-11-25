@@ -6,6 +6,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
+# Beim ersten Start entstehen die Tabellen. Bei einer vorhandenen Datenbank
+# ergänzt dieselbe Funktion die Spalten, die ältere Silvanus-Versionen noch nicht kannten.
 def initialize_database(db_path: Path) -> None:
     """Erstellt die Datenbanktabelle, falls sie nicht existiert."""
 
@@ -135,6 +137,7 @@ def get_recording(
         return dict(row) if row is not None else None
 
 
+# Bei einer Teiländerung entscheidet pro Feld seine Anwesenheit in changes, ob SQLite es überschreibt.
 def update_recording_context(db_path: Path, recording_id: str, changes: dict) -> bool:
     """Aktualisiert nur mitgesendete Beobachtungsdaten in einer Transaktion."""
     initialize_database(db_path)

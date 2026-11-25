@@ -17,6 +17,8 @@ from app.repositories.detection_repository import (
 )
 
 
+# Hier folgt der Test einem HTTP-Auftrag bis zu den gespeicherten Treffern.
+# Die beiden Beobachtungen sind zeitlich getrennt, weil der Worker im Hintergrund rechnet.
 def test_http_analysis_processes_recording_and_saves_results(
     tmp_path,
     monkeypatch,

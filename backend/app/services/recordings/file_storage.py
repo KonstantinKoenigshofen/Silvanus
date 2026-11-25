@@ -19,6 +19,8 @@ def save_recording(
 
     upload_dir.mkdir(parents=True, exist_ok=True)
 
+    # Die Aufnahme-ID ergibt einen eindeutigen Dateinamen. Der ursprüngliche Name
+    # bleibt als Metadatum erhalten und kann bei mehreren Uploads gleich sein.
     file_path = upload_dir / recording_file_name(recording_id)
 
     audio_stream.seek(0)
@@ -29,6 +31,7 @@ def save_recording(
     try:
         with file_path.open("wb") as destination:
 
+            # Ein Block nach dem anderen begrenzt den Speicherbedarf auch bei großen WAV-Dateien.
             while chunk := audio_stream.read(chunk_size):
 
                 total_bytes += len(chunk)

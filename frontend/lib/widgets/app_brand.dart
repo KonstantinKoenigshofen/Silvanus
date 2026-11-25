@@ -9,6 +9,8 @@ class AppBrand extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // Ein Screenreader liest den Namen einmal vor. Bild und Ersatzdarstellung
+    // bleiben innerhalb derselben beschrifteten Gruppe.
     return Semantics(
       label: 'Silvanus',
       image: true,

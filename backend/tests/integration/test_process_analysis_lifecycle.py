@@ -58,6 +58,8 @@ def saved_jobs(tmp_path):
     return db
 
 
+# Aufnahme a hält den Kindprozess absichtlich auf. Am Ergebnis von b zeigt sich,
+# ob die Warteschlange nach dem erzwungenen Abbruch weiterarbeiten kann.
 def test_timeout_preserves_previous_results_and_processes_next_job(tmp_path):
     db = saved_jobs(tmp_path)
     queue = queue_for(db, timeout=2)

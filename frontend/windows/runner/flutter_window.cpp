@@ -24,6 +24,8 @@ bool FlutterWindow::OnCreate() {
   if (!flutter_controller_->engine() || !flutter_controller_->view()) {
     return false;
   }
+  // Die registrierten Plugins verbinden Dart mit Windows-Funktionen, etwa der
+  // Dateiauswahl. Das native Flutter-Fenster wird danach als Inhalt eingebettet.
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 

@@ -33,6 +33,8 @@ Future<void> _flush(WidgetTester tester) async {
   await tester.pump();
 }
 
+// Die Uploadantwort kann schon einen Analyseversuch bestätigen. Die Ansicht
+// soll dessen Stand verfolgen, ohne ihn durch einen weiteren POST erneut zu starten.
 void main() {
   testWidgets('beobachtet die beim Upload eingereihte Analyse ohne zweiten POST',
       (tester) async {

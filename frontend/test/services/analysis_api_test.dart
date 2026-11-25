@@ -8,6 +8,8 @@ import 'package:frontend/services/analysis_api.dart';
 import 'package:frontend/models/analysis_results.dart';
 import 'package:frontend/models/recording.dart';
 
+// POST fordert die Analyse an, GET liest die gespeicherten Treffer. Die Tests
+// prüfen für beide Wege die erwarteten Antworten und wie Fehler an den Controller gelangen.
 void main() {
   test('startAnalysis sends POST request and accepts HTTP 202', () async {
     // Arrange: HTTP-Anfrage abfangen

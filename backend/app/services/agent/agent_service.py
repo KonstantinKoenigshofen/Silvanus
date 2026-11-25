@@ -66,11 +66,14 @@ class AgentService:
         if not isinstance(question, str) or not question.strip() or len(question) > 4000:
             raise ValueError("Die Frage muss nicht leer sein und darf höchstens 4000 Zeichen enthalten.")
         try:
+            # Das Zeitlimit umfasst die ganze Frage, einschließlich der Modellrunden und Datenabrufe.
             return await asyncio.wait_for(self._run(question), timeout=self._timeout_seconds)
         except asyncio.TimeoutError as error:
             raise AgentTimeoutError("Die Beantwortung der Frage hat zu lange gedauert.") from error
 
     async def _run(self, question: str) -> AgentResponse:
+        # Jede Frage erhält ihren eigenen Verlauf und eigene Quellenkennungen. Der
+        # in Flutter sichtbare Verlauf wird dem Modell bei einer neuen Frage nicht mitgeschickt.
         session = AgentToolSession(self._read_tools)
         messages = [AgentMessage("system", AGENT_INSTRUCTIONS), AgentMessage("user", question)]
         call_ids: set[str] = set()
@@ -81,6 +84,8 @@ class AgentService:
             except Exception as error:
                 raise AgentModelError("Das Sprachmodell konnte die Frage nicht bearbeiten.") from error
             self._validate_turn(turn)
+            # Bei einer Endantwort löst die Sitzung die zitierten Kennungen zu tatsächlich
+            # gelieferten Quellen auf. Die Oberfläche erhält dazu die gespeicherten Quelldaten.
             if turn.answer is not None:
                 if not session.read_attempted:
                     raise AgentProtocolError("Die Antwort enthält keinen vorherigen Datenabruf.")
@@ -109,6 +114,8 @@ class AgentService:
             messages.append(AgentMessage(
                 "assistant", tool_calls=turn.tool_calls, model_context=turn.model_context,
             ))
+            # Das Modell fordert die Werkzeuge nur an. Silvanus führt sie aus und gibt die
+            # Resultate mit der passenden call_id in die nächste Modellrunde.
             for call in turn.tool_calls:
                 content = await session.execute(call)
                 messages.append(AgentMessage(

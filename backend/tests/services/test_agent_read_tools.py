@@ -462,6 +462,8 @@ def test_tool_connections_enforce_read_only_access(db_path, monkeypatch):
     assert write_blocked == [True, True]
 
 
+# Die Quellen zur Aufnahme und ihre Treffer stammen aus einem gemeinsamen
+# Lesestand. Sonst könnte der Agent während einer Neuberechnung widersprüchliche Daten zitieren.
 def test_result_metadata_and_evidence_share_one_database_snapshot(db_path, monkeypatch):
     _recording(db_path, status="processing")
     _detection(db_path, confidence=0.75)

@@ -164,6 +164,8 @@ Future<void> _withOverlappingLoads(
   }
 }
 
+// Ein älterer Listenabruf kann erst nach einem Upload fertig werden. Seine
+// spätere Antwort darf weder die neue Aufnahme noch deren Analysebeobachtung verdrängen.
 void main() {
   testWidgets(
     'alter Poll verdrängt weder neuen Upload noch dessen Beobachtung',

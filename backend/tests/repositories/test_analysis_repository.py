@@ -49,6 +49,8 @@ def prepare_running_reanalysis(db_path):
     assert claim_queued_analysis(db_path, "recording-123", "attempt-2") is True
 
 
+# Ein erfolgreicher Abschluss umfasst Treffer, Zeitstempel und Aufnahmestatus.
+# Der Test liest alle drei nach dem gemeinsamen Speichern wieder aus.
 def test_complete_analysis_updates_results_status_and_timestamp(tmp_path):
     db_path = tmp_path / "silvanus-test.db"
     prepare_running_reanalysis(db_path)

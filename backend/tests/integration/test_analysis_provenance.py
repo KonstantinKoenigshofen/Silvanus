@@ -15,6 +15,8 @@ from app.services.recordings.recording_analysis_service import RecordingAnalysis
 from app.workers.analysis_worker import AnalysisWorker
 
 
+# Das Ersatzmodell liefert nachvollziehbare Modellangaben. Nach einem Neustart
+# müssen sich dieselben Einstellungen auch bei einer Analyse mit null Treffern lesen lassen.
 class Model:
     def predict(self, path, **settings):
         Path(path).with_suffix(".threshold").write_text(str(settings["default_confidence_threshold"]))

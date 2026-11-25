@@ -97,6 +97,8 @@ Future<void> _withScreen(
   }
 }
 
+// Das Nachladen nach einem Upload läuft bei sichtbarem Bestand im Hintergrund.
+// Der bisherige Inhalt soll währenddessen benutzbar bleiben und später durch die neue Liste ersetzt werden.
 void main() {
   testWidgets(
     'behält beim Upload-Nachladen Bestand und Scrollposition bis neue Daten eintreffen',

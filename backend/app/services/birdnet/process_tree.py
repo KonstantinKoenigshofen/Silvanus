@@ -13,6 +13,8 @@ class WindowsJob:
     """
 
     def __init__(self, process):
+        # Über ctypes übergibt Python diese Strukturen an Windows. Das Job-Objekt fasst
+        # den BirdNET-Prozess und seine Kindprozesse für einen gemeinsamen Abbruch zusammen.
         class BasicLimits(ctypes.Structure):
             _fields_ = [
                 ("PerProcessUserTimeLimit", ctypes.c_int64),
@@ -72,6 +74,8 @@ class WindowsJob:
 
 
 def terminate_process_tree(process, job: WindowsJob | None) -> None:
+    # Windows beendet die zugeordnete Prozessgruppe beim Schließen des Job-Handles.
+    # Auf POSIX-Systemen kann die von _serve angelegte Prozessgruppe ein Signal empfangen.
     if job is not None:
         job.close()
     elif os.name != "nt":

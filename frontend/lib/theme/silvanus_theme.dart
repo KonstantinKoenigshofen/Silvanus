@@ -16,6 +16,8 @@ class SilvanusTheme {
   static final ThemeData light = _buildLight();
 
   static ThemeData _buildLight() {
+    // main.dart übergibt dieses Theme an MaterialApp. Widgets können die Farben
+    // über ihre Rolle abrufen, etwa onSurface für Text auf einer Oberfläche.
     final scheme =
         ColorScheme.fromSeed(
           seedColor: primary,

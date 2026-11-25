@@ -59,9 +59,23 @@ from app.workers.analysis_worker import AnalysisWorker
 from app.workers.analysis_queue import AnalysisQueue
 
 
+# Beim Import dieses Moduls werden die Pfade einmal gesetzt. Von main.py aus führt
+# parents[2] zum Projektordner, auch wenn der Server aus einem anderen Ordner startet.
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+STORAGE_PATHS = StoragePaths.from_environment(PROJECT_ROOT)
+# Die WAV-Dateien liegen im Aufnahmeordner. DB_PATH ist der Pfad zur SQLite-Datei mit Metadaten und Treffern.
+UPLOAD_DIR = STORAGE_PATHS.upload_dir
+DB_PATH = STORAGE_PATHS.db_path
+
+# Das Limit gilt pro WAV-Datei. save_recording zählt beim Schreiben die tatsächlich gelesenen Bytes.
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+
 
 def create_analysis_queue() -> AnalysisQueue:
     """Isoliert die Inferenz; Status und Ergebnistransaktionen bleiben hier."""
+    # Die Queue ruft den Worker auf. Der Worker sucht über den Analysedienst die
+    # Audiodatei und lässt BirdNET in einem eigenen Prozess rechnen.
     birdnet_service = ProcessBirdNETService(
         timeout_seconds=float(os.environ.get("SILVANUS_ANALYSIS_TIMEOUT_SECONDS", "600")),
     )
@@ -92,6 +106,8 @@ async def lifespan(app: FastAPI):
         DB_PATH,
         release_after=lambda: analysis_queue.shutdown_barrier if analysis_queue else None,
     ):
+        # Vor der ersten HTTP-Anfrage bereitet FastAPI die Datenbank vor. Nur diese
+        # Backend-Instanz darf unterbrochene Löschungen und Analyseaufträge bearbeiten.
         initialize_database(DB_PATH)
         migrate_recording_paths(DB_PATH, UPLOAD_DIR)
         recover_recording_deletions(DB_PATH, UPLOAD_DIR)
@@ -99,6 +115,8 @@ async def lifespan(app: FastAPI):
         analysis_queue = create_analysis_queue()
         try:
             analysis_queue.start()
+            # Über app.state erreichen alle Anfragen dieselbe Queue. Beim Neustart bekommt
+            # sie die in SQLite wartenden Aufträge mit ihren ursprünglichen Kennungen zurück.
             app.state.analysis_queue = analysis_queue
             for job in queued_jobs:
                 accepted = analysis_queue.submit(
@@ -107,6 +125,8 @@ async def lifespan(app: FastAPI):
                 )
                 if not accepted:
                     raise RuntimeError("Gespeicherter Analyseauftrag konnte nicht eingereiht werden")
+            # Hier ist der Start abgeschlossen. Während lifespan an yield pausiert, bedient
+            # FastAPI die Routen. Beim Herunterfahren geht es im finally-Block weiter.
             yield
         finally:
             try:
@@ -118,13 +138,6 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan, title="Silvanus API")
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-
-STORAGE_PATHS = StoragePaths.from_environment(PROJECT_ROOT)
-UPLOAD_DIR = STORAGE_PATHS.upload_dir
-DB_PATH = STORAGE_PATHS.db_path
-
-MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 
 def create_chat_agent_service():
@@ -132,6 +145,8 @@ def create_chat_agent_service():
     return create_agent_service(DB_PATH)
 
 
+# Ohne Klammern wird die Funktion hinterlegt. Erst eine Chat-Anfrage ruft sie auf.
+# include_router macht den in api/chat.py definierten Endpunkt POST /chat erreichbar.
 app.state.agent_service_factory = create_chat_agent_service
 app.include_router(chat_router)
 
@@ -152,6 +167,8 @@ def _enqueue_recording_analysis(
     if analysis_queue is None:
         raise HTTPException(status_code=503, detail="Analysewarteschlange nicht verfügbar")
 
+    # Eine Aufnahme behält ihre ID. Jeder Analyseversuch bekommt eine eigene, damit
+    # ein verspätetes Ergebnis eindeutig seinem Auftrag zugeordnet werden kann.
     analysis_attempt_id = str(uuid4())
     previous_status = request_recording_analysis(
         DB_PATH,
@@ -162,6 +179,8 @@ def _enqueue_recording_analysis(
     if previous_status is None:
         raise HTTPException(status_code=409, detail="Analyse im aktuellen Status nicht erlaubt")
 
+    # Der Auftrag steht bereits in SQLite. Scheitert die Übergabe an den Worker,
+    # stellt cancel_queued_analysis den vorherigen Status dieses Versuchs wieder her.
     try:
         accepted = analysis_queue.submit(
             recording_id,
@@ -179,6 +198,8 @@ def _enqueue_recording_analysis(
 
 
 
+# Der Dekorator verknüpft Methode und URL mit der Funktion darunter. Ein POST
+# aus RecordingsApi.uploadRecording landet dadurch in upload_recording.
 @app.post("/recordings", status_code=201)
 def upload_recording(
     request: Request,
@@ -231,6 +252,8 @@ def upload_recording(
         file_path.unlink(missing_ok=True)
         raise
 
+    # WAV und Datenbankeintrag sind gespeichert. Die Antwort teilt dem Frontend
+    # zusätzlich mit, ob die automatische Analyse eingereiht werden konnte.
     response_data = {
         "id": recording_id,
         "status": "uploaded",
@@ -302,6 +325,8 @@ def read_recording(recording_id: str):
 
 @app.patch("/recordings/{recording_id}", status_code=status.HTTP_204_NO_CONTENT)
 def edit_recording_context(recording_id: str, context: RecordingContextPatch) -> Response:
+    # Ein fehlendes Feld lässt den alten Wert stehen. Ein ausdrücklich gesendetes
+    # null entfernt den gespeicherten Zeitpunkt oder Ort.
     changes = context.model_dump(exclude_unset=True)
     if context.recorded_at is not None:
         changes["recorded_at"] = context.recorded_at.isoformat()
@@ -361,7 +386,7 @@ def start_recording_analysis(
         reanalyze=payload.reanalyze,
     )
 
-    # 6. Sofort antworten – nicht auf BirdNET warten
+    # HTTP 202 bestätigt die Annahme. Den Fortschritt liest das Frontend in späteren Anfragen.
     return {
         "recording_id": recording_id,
         "status": "queued",
@@ -385,7 +410,8 @@ def get_recording_detections(recording_id: str):
             detail="Aufnahme nicht gefunden",
         )
 
-    # 2. Ergebniszustand bestimmen
+    # Ein früherer Erfolg kann auch null Treffer enthalten. Der Zeitpunkt zeigt,
+    # ob überhaupt Ergebnisse vorliegen. Der Status bestimmt, wie aktuell sie sind.
     current_status = snapshot["status"]
     successful_at = snapshot[
         "last_successful_analysis_at"

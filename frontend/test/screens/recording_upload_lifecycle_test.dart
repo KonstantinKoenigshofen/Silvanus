@@ -34,6 +34,8 @@ Future<void> _settle(WidgetTester tester) async {
 FloatingActionButton _uploadButton(WidgetTester tester) =>
     tester.widget<FloatingActionButton>(find.byType(FloatingActionButton));
 
+// Die Dateiauswahl kommt asynchron zurück. Die Tests schließen die Ansicht oder
+// lösen während des Wartens die Aktion erneut aus, bevor sie die Auswahl freigeben.
 void main() {
   testWidgets(
     'eine nach dem Schließen bestätigte Dateiauswahl startet keinen Upload',

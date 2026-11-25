@@ -42,6 +42,8 @@ class _AnalysisChatScreenState extends State<AnalysisChatScreen> {
   void _attachController() {
     final api = widget.api;
     _exchangeCount = 0;
+    // Der Controller verwaltet Fragen und Antworten. Entwurf, Fokus und Scrollposition
+    // gehören diesem Bildschirm und lassen sich unabhängig vom HTTP-Aufruf ändern.
     _controller = api == null ? null : ChatController(api: api);
     _controller?.addListener(_chatChanged);
   }
@@ -80,6 +82,8 @@ class _AnalysisChatScreenState extends State<AnalysisChatScreen> {
   Future<void> _send() async {
     final controller = _controller;
     if (controller == null || controller.isSending) return;
+    // Die Revision merkt sich den abgesendeten Textstand. Tippt jemand während der
+    // Anfrage weiter, bleibt der neuere Entwurf bei der Rückkehr der Antwort erhalten.
     final revision = _draftRevision;
     final succeeded = await controller.send(_draft.text);
     if (!mounted || !identical(controller, _controller)) return;

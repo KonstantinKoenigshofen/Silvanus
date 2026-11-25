@@ -17,7 +17,8 @@ class BirdNETModelProvider:
             # 2. Nur ein Thread darf gleichzeitig laden
             with self._lock:
 
-                # 3. Erneut prüfen, ob das Modell fehlt
+                # Während dieser Thread auf die Sperre gewartet hat, könnte
+                # ein anderer das Modell bereits vollständig geladen haben.
                 if self._model is None:
                     self._model = self._loader()
 

@@ -37,6 +37,8 @@ class _RecordingContextDialogState extends State<RecordingContextDialog> {
     if (_saving) return;
     final time = _time.text.trim().replaceFirst(' ', 'T');
     final location = _location.text.trim();
+    // Dieser Unterschied ist für PATCH wichtig. Ein geändertes, nun leeres Feld
+    // wird als null gesendet. Unberührte Felder fehlen in der Anfrage.
     final changes = <String, String?>{
       if (time != (widget.recording.recordedAt ?? ''))
         'recorded_at': time.isEmpty ? null : time,

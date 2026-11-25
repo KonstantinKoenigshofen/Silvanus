@@ -24,6 +24,8 @@ class _Reads:
         }
 
 
+# Ein simuliertes Modell gibt internen Verlauf mit. Nur das Modell soll diese
+# Daten in der nächsten Runde zurückerhalten, der Chatnutzer sieht die Endantwort.
 def _call(context, *, call_id="c1"):
     return ModelTurn(
         tool_calls=(ToolCall(call_id, "list_recordings", "{}"),),

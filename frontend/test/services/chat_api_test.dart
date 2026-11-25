@@ -57,6 +57,8 @@ class _TrackingClient extends MockClient {
   }
 }
 
+// Die Tests beobachten den HTTP-Aufruf an das Silvanus-Backend. In diesem
+// Schritt sendet Flutter die Frage und liest Text und Quellen aus derselben Antwort.
 void main() {
   test(
     'ask sendet genau einen UTF-8-POST an das konfigurierte Backend',

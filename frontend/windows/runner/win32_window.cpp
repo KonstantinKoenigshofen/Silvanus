@@ -238,6 +238,8 @@ Win32Window* Win32Window::GetThisFromHandle(HWND const window) noexcept {
       GetWindowLongPtr(window, GWLP_USERDATA));
 }
 
+// Flutter liefert sein eigenes Fensterhandle. Als Kindfenster folgt die
+// gerenderte Ansicht beim Vergrößern oder Verkleinern der nutzbaren Fläche.
 void Win32Window::SetChildContent(HWND content) {
   child_content_ = content;
   SetParent(content, window_handle_);

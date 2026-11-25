@@ -117,6 +117,8 @@ def _delete_recording(db_path: Path, upload_dir: Path, recording_id: str) -> Non
                     "Für diese Aufnahme liegt eine unterbrochene Löschung vor. "
                     "Bitte das Backend zur Wiederherstellung neu starten."
                 )
+            # SQLite kann ein Umbenennen im Dateisystem nicht zurückrollen. Unter dem
+            # Zwischennamen lässt sich die WAV wiederherstellen, bis der Datenbank-Commit gelingt.
             if source_exists:
                 staged = True
                 source.rename(stage)
@@ -165,6 +167,7 @@ def recover_recording_deletions(db_path: Path, upload_dir: Path) -> None:
                 row = connection.execute(
                     "SELECT file_path FROM recordings WHERE id = ?", (recording_id,)
                 ).fetchone()
+                # Nach einem Abbruch zeigt die Datenbank, welches Ende des Löschvorgangs fehlt.
                 if row is None:
                     # Commit war abgeschlossen; nur der Dateirest fehlt noch.
                     _cleanup_stage(stage, recording_id)

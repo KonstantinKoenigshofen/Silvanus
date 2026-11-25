@@ -37,6 +37,8 @@ class _RecordingsViewState extends State<RecordingsView> {
   @override
   void initState() {
     super.initState();
+    // Die View besitzt den Controller. Beim Öffnen stößt sie den ersten Listenabruf
+    // an und meldet sich für spätere Änderungen an.
     _recordingsController = RecordingsController(
       api: widget.api,
       analysisApi: widget.analysisApi,
@@ -45,6 +47,8 @@ class _RecordingsViewState extends State<RecordingsView> {
   }
 
   void _onRecordingsChanged() {
+    // notifyListeners im Controller führt hierher. setState veranlasst Flutter, die
+    // Ansicht mit der neuen Liste bzw. dem neuen Ladezustand aufzubauen.
     if (mounted) setState(() {});
   }
 
@@ -127,6 +131,8 @@ class _RecordingsViewState extends State<RecordingsView> {
     );
     if (!mounted || outcome == null) return;
 
+    // Der Controller meldet, ob der Serverstand neu gelesen werden soll. Über den
+    // Snackbar-Text und den Zeitpunkt der Anzeige entscheidet diese View.
     if (outcome.shouldReload) {
       unawaited(_refreshRecordings());
     }
@@ -203,6 +209,8 @@ class _RecordingsViewState extends State<RecordingsView> {
 
   Future<void> _showDetections(String recordingId) async {
     final outcome = await _recordingsController.loadResults(recordingId);
+    // Während das Backend antwortet, kann die Ansicht geschlossen oder die Aufnahme
+    // gelöscht worden sein. Dann würde der Dialog ein überholtes Ergebnis zeigen.
     if (!mounted ||
         outcome == null ||
         !_recordingsController.isCurrentResults(outcome)) {

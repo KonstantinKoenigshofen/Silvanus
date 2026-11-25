@@ -59,6 +59,8 @@ class Recording {
     required this.lastCompletedAnalysisAttemptId,
   });
 
+  // Hier werden die Feldnamen der Python-API in ein Dart-Objekt übersetzt.
+  // Die View kann danach etwa recording.filename oder recording.status verwenden.
   factory Recording.fromJson(Map<String, dynamic> json) {
     final rawStatus = _optionalString(json, 'status');
     return Recording._(

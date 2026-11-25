@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 
+# Gemini kann einen Werkzeugaufruf anfordern. Die call_id verbindet die spätere
+# Werkzeugantwort mit genau dieser Anforderung, auch bei mehreren Aufrufen in einer Runde.
 @dataclass(frozen=True)
 class ToolCall:
     call_id: str
@@ -31,6 +33,7 @@ class ToolDefinition:
         return json.loads(self.parameters_json)
 
 
+# Ein Modellschritt liefert entweder Werkzeugaufrufe oder den fertigen Text mit Quellenkennungen.
 @dataclass(frozen=True)
 class ModelTurn:
     answer: str | None = None
@@ -39,6 +42,8 @@ class ModelTurn:
     model_context: str | None = None
 
 
+# AgentService benötigt nur diese complete-Methode. In Tests kann ein simuliertes
+# Modell dieselben Schritte liefern wie der Gemini-Adapter.
 class AgentModel(Protocol):
     async def complete(
         self,

@@ -37,6 +37,8 @@ def _wav():
     return stream.getvalue()
 
 
+# Für einen Vergleich zählt die Modellkonfiguration beim jeweiligen Analyselauf.
+# Die Frage wird erst später gestellt, wenn beide Ergebnisstände schon gespeichert sind.
 def test_chat_compares_old_and_new_success_with_their_original_settings(monkeypatch):
     _queue(monkeypatch)
 

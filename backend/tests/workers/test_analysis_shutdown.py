@@ -5,6 +5,8 @@ import pytest
 from app.workers.analysis_queue import AnalysisQueue
 
 
+# Beim Stoppen zählen zwei Dinge. Der aktive Worker soll zeitlich begrenzt
+# anhalten, und ein wartender Auftrag soll für den nächsten Start erhalten bleiben.
 def test_shutdown_cancels_current_job_and_never_starts_waiting_jobs():
     entered, cancelled = Event(), Event()
     processed = []

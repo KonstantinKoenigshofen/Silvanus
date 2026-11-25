@@ -72,6 +72,8 @@ def _seed(storage, recording_id, path, *, status="uploaded", attempt=None):
         )
 
 
+# Die zweite Aufnahme dient als Kontrolle. Selbst wenn das Löschen der ersten
+# mittendrin scheitert, müssen Datei und Daten der zweiten erhalten bleiben.
 def _assert_other_unchanged(storage):
     assert _recording_rows(storage, OTHER_ID) == storage.other_rows
     assert storage.other_file.read_bytes() == OTHER_AUDIO

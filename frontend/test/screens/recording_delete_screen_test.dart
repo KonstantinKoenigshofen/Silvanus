@@ -129,6 +129,8 @@ Future<void> _withScreen(
   }
 }
 
+// Der Löschknopf öffnet zunächst eine Rückfrage. Die Tests unterscheiden die
+// Folgen des Abbrechens von denen eines ans Backend gesendeten Löschauftrags.
 void main() {
   testWidgets(
     'erklärt die Löschfolge im Dialog und verwirft den Auftrag bei Abbrechen',

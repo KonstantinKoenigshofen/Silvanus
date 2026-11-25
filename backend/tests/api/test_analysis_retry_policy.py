@@ -10,6 +10,8 @@ from app.repositories.detection_repository import create_detection, list_detecti
 from app.repositories.recording_repository import create_recording, get_recording
 
 
+# Der gespeicherte Status entscheidet auch bei einem direkten API-Aufruf, ob
+# ein neuer Versuch erlaubt ist. Die Knöpfe in Flutter sind nur die erste Prüfung.
 def saved_recording(status):
     create_recording(main.DB_PATH, "one", "one.wav", main.UPLOAD_DIR / "one.wav")
     with sqlite3.connect(main.DB_PATH) as connection:

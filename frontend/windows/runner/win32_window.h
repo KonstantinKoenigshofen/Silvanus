@@ -10,6 +10,8 @@
 // A class abstraction for a high DPI-aware Win32 Window. Intended to be
 // inherited from by classes that wish to specialize with custom
 // rendering and input handling
+// FlutterWindow verwendet diese Basisklasse für das Anlegen und Verwalten des
+// Windows-Fensters. Die Dart-Oberfläche wird darin als Kindfenster eingebettet.
 class Win32Window {
  public:
   struct Point {

@@ -18,6 +18,8 @@ class AnalysisQueue:
         self._close = close or (lambda: None)
         self._shutdown_grace = shutdown_grace_seconds
         self._shutdown_timeout = shutdown_timeout_seconds
+        # In der Queue stehen Paare aus Aufnahme-ID und Versuchs-ID. Die WAV bleibt auf der Platte.
+        # None ist das Stoppsignal für den wartenden Thread.
         self._tasks: Queue[tuple[str, str] | None] = Queue()
         self._thread: Thread | None = None
         self._pending_ids: set[str] = set()
@@ -55,6 +57,8 @@ class AnalysisQueue:
     def submit(self, recording_id: str, *, analysis_attempt_id: str) -> bool:
         if not isinstance(analysis_attempt_id, str) or not analysis_attempt_id.strip():
             raise ValueError("Eine Analyseversuchskennung ist erforderlich")
+        # Prüfen und Einreihen geschehen unter derselben Sperre. So können zwei
+        # gleichzeitige HTTP-Anfragen dieselbe Aufnahme nicht doppelt in diese Queue legen.
         with self._pending_lock:
             if self._stopping or self._thread is None or not self._thread.is_alive():
                 raise RuntimeError("AnalysisQueue ist nicht gestartet oder wird heruntergefahren")
@@ -66,6 +70,8 @@ class AnalysisQueue:
 
     def _run(self) -> None:
         while True:
+            # get() wartet, bis ein Auftrag da ist. Erst wenn process_recording zurückkehrt,
+            # holt dieser eine Thread die nächste Aufnahme aus der Queue.
             task = self._tasks.get()
             try:
                 if task is None:
@@ -97,6 +103,8 @@ class AnalysisQueue:
                 if not self._stopping:
                     self._stopping = True
                     self._tasks.put(None)
+            # Der aktive Auftrag bekommt kurz Zeit zum Abschluss. Läuft er weiter, fordert
+            # cancel() den Abbruch der BirdNET-Berechnung an. Wartende Aufträge bleiben in SQLite.
             thread.join(timeout=self._shutdown_grace)
             if thread.is_alive():
                 self._cancel()

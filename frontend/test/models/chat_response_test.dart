@@ -57,6 +57,8 @@ Map<String, dynamic> _response({List<dynamic>? sources}) => {
 Map<String, dynamic> _data(Map<String, dynamic> source) =>
     source['data'] as Map<String, dynamic>;
 
+// Die Beispieldaten entsprechen dem JSON von POST /chat. Die Tests verfolgen
+// für jede Quellenart, welche Felder nach dem Einlesen in Dart zur Verfügung stehen.
 void main() {
   test('liest Antwort und Quellen in der gelieferten Reihenfolge', () {
     final response = ChatResponse.fromJson(_response());

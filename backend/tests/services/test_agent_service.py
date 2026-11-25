@@ -163,6 +163,8 @@ def _ask(model, reads=None, *, question="Welche Hinweise liegen vor?", **options
     ).ask(question))
 
 
+# Eine Modellrunde fordert Daten an, die nächste liefert die Antwort. Die
+# zitierte Quelle muss sich auf die dazwischen tatsächlich gelesenen Daten zurückführen lassen.
 def test_question_tool_history_and_trusted_detection_source_form_one_complete_run():
     model = _Model(
         _call(),

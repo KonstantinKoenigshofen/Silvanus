@@ -35,6 +35,8 @@ class BirdNETService:
                 "custom_species_list": None, "custom_confidence_thresholds": None,
                 "max_audio_duration_min": None,
             }
+            # Dieselben Einstellungen, mit denen predict rechnet, wandern unten in provenance.
+            # Damit ist auch bei einer leeren Trefferliste nachvollziehbar, wie sie entstanden ist.
             predictions = self.model.predict(str(audio_path), **settings)
 
             # Ergebnisse temporär speichern

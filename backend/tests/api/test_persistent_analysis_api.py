@@ -26,6 +26,8 @@ def add_recording(recording_id, status="uploaded"):
         connection.execute("UPDATE recordings SET status=? WHERE id=?", (status, recording_id))
 
 
+# So lässt sich ein Neustart nachstellen. Die alte RAM-Queue fehlt, ihre
+# wartenden Aufträge und deren ursprüngliche IDs stehen noch in SQLite.
 def seed_persisted_jobs():
     # This database snapshot represents durable jobs left by an earlier process.
     initialize_database(main.DB_PATH)

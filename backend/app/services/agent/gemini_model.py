@@ -85,6 +85,8 @@ def _calls(steps: list[dict]) -> tuple[ToolCall, ...]:
     return tuple(result)
 
 
+# Der Agent kennt Rollen und Werkzeugaufrufe, Gemini erwartet einzelne Schritte.
+# Beim Übersetzen des Verlaufs muss jedes Werkzeugergebnis seinem Aufruf zugeordnet bleiben.
 def _history(messages: tuple[AgentMessage, ...]) -> tuple[str, list[dict]]:
     if (
         len(messages) < 2 or messages[0].role != "system"
@@ -138,6 +140,8 @@ def _model_turn(interaction) -> ModelTurn:
     if not isinstance(steps, list):
         raise ValueError("Die Modellschritte fehlen")
     calls = _calls(steps)
+    # Diese Schritte werden in der nächsten Runde an Gemini zurückgegeben. Dadurch
+    # kann der Anbieter seine eigenen früheren Aufrufe beim Lesen der Ergebnisse wiedererkennen.
     if calls:
         context = _json(steps)
         if len(context) > 256000:
@@ -201,6 +205,8 @@ class GeminiModel:
             model=os.environ.get("GEMINI_MODEL", DEFAULT_MODEL),
         )
 
+    # Pro Aufruf entsteht genau ein ModelTurn. Ob danach ein Werkzeug oder eine
+    # Endantwort folgt, entscheidet AgentService anhand des zurückgegebenen Schritts.
     async def complete(
         self, *, messages: tuple[AgentMessage, ...], tools: tuple[ToolDefinition, ...],
     ) -> ModelTurn:

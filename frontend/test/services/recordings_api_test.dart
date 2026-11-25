@@ -7,6 +7,8 @@ import 'package:http/testing.dart';
 import 'package:frontend/services/recordings_api.dart';
 import 'package:frontend/models/recording.dart';
 
+// Die simulierte HTTP-Antwort enthält die JSON-Liste des Backends. Das Ergebnis
+// des Aufrufs zeigt, wie daraus Recording-Objekte für den Controller entstehen.
 void main() {
   test('getRecordings returns recordings from the API', () async {
     // Arrange: Simulierte Backend-Antwort

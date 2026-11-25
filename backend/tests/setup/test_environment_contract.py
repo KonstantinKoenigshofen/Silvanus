@@ -13,6 +13,8 @@ from packaging.utils import canonicalize_name
 BACKEND = Path(__file__).resolve().parents[2]
 
 
+# Die Tests lesen die festgelegten Paketversionen ein und vergleichen sie mit
+# der installierten Umgebung. Das hilft, Importfehler von Fehlern im Anwendungscode zu unterscheiden.
 def locked_requirements(path: Path) -> dict[str, Requirement]:
     """Read our pinned requirements, including shared runtime requirements."""
     result = {}

@@ -82,7 +82,8 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
                 ],
               ),
       ),
-      // Die Datenansicht wird beim Wechsel nur unsichtbar, nicht entfernt.
+      // IndexedStack hält beide Ansichten beim Umschalten am Leben. Dadurch bleiben
+      // Chatverlauf, Aufnahmeliste und die Beobachtung laufender Analysen erhalten.
       body: IndexedStack(
         index: _section.index,
         children: [

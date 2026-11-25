@@ -66,6 +66,8 @@ Future<void> _withScreen(
   }
 }
 
+// Schon beim ersten Öffnen kann der Server eine laufende Analyse melden.
+// Die Ansicht soll dann weiter nach dem Status fragen, bis der Auftrag abgeschlossen ist.
 void main() {
   for (final terminal in ['done', 'failed']) {
     testWidgets(

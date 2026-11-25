@@ -10,6 +10,8 @@ import 'package:http/testing.dart';
 import 'package:frontend/screens/recordings_screen.dart';
 import 'package:frontend/services/recordings_api.dart';
 
+// Die Tests lösen den Upload über die sichtbare Oberfläche aus. An den Anfragen
+// ist erkennbar, ob eine Datei übertragen und der Bestand anschließend neu geladen wurde.
 void main() {
   testWidgets(
     'uploading a recording refreshes the list',

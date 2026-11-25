@@ -104,6 +104,8 @@ Future<void> _withResults(
   }
 }
 
+// Eine leere Trefferliste reicht für die Überschrift im Dialog nicht aus.
+// Erfolg, frühere Ergebnisse und fehlende Analyse werden deshalb getrennt durchgespielt.
 void main() {
   for (final known in [true, false]) {
     testWidgets('zeigt Analyseherkunft auch ohne Treffer (erfasst: $known)', (

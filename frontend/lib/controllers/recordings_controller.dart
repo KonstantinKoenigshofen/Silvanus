@@ -107,6 +107,8 @@ class RecordingsController extends ChangeNotifier {
   RecordingsLoadStatus _status = RecordingsLoadStatus.idle;
   List<Recording> _recordings = const [];
   Object? _error;
+  // Mehrere Listenabrufe können gleichzeitig ausstehen. An der laufenden Nummer
+  // erkennt load, welche Antwort die sichtbare Liste noch aktualisieren darf.
   int _loadVersion = 0;
   bool _disposed = false;
   bool _isUploading = false;
@@ -144,6 +146,8 @@ class RecordingsController extends ChangeNotifier {
       return null;
     }
 
+    // Schon vor dem ersten await erfahren die Listener vom Start. Dadurch kann die
+    // View den Startknopf sperren, während der HTTP-Aufruf noch unterwegs ist.
     _startingAnalysisIds.add(recordingId);
     notifyListeners();
     try {
@@ -276,6 +280,8 @@ class RecordingsController extends ChangeNotifier {
         isDeleted(recordingId)) {
       return null;
     }
+    // Die Version gehört zur Aufnahme. Beginnt während des Abrufs eine Löschung,
+    // kann die spätere Antwort keinen veralteten Ergebnisdialog mehr öffnen.
     final actionVersion = _resultActionVersions[recordingId] ?? 0;
     try {
       final results = await analysisApi.getDetections(recordingId);
@@ -436,6 +442,8 @@ class RecordingsController extends ChangeNotifier {
       analysisAttemptId: attemptId,
       awaitingProcessing: reanalyze && attemptId == null,
     );
+    // Ein gemeinsamer Timer fragt alle zwei Sekunden die Liste ab, solange Analysen
+    // beobachtet werden. Jeder Abruf kann mehrere Aufnahmen zugleich aktualisieren.
     _analysisPollingTimer ??= Timer.periodic(
       const Duration(seconds: 2),
       (_) => unawaited(_pollAnalysisStatuses()),
@@ -443,6 +451,8 @@ class RecordingsController extends ChangeNotifier {
     return true;
   }
 
+  // Auch ein bereits vor dem Öffnen der App gestarteter Auftrag taucht in der
+  // Liste auf. Für solche Aufnahmen beginnt die Statusbeobachtung hier.
   void _discoverAnalyses(List<Recording> recordings) {
     for (final recording in recordings) {
       if (!recording.isAnalysisPending || isAnalysisPending(recording.id)) {
@@ -586,6 +596,8 @@ class RecordingsController extends ChangeNotifier {
       return null;
     }
 
+    // Die Nummer wird vor dem Warten vergeben. Dadurch zählt die Reihenfolge der
+    // gestarteten Abrufe auch dann, wenn ihre HTTP-Antworten vertauscht eintreffen.
     final version = ++_loadVersion;
     if (!background) {
       _status = RecordingsLoadStatus.loading;

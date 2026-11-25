@@ -18,6 +18,8 @@ from app.services.birdnet.process_birdnet_service import (
 )
 
 
+# Das Ersatzmodell läuft tatsächlich im Kindprozess. Über den Eingabepfad
+# wählt der Test ein Verhalten wie Hängenbleiben und beobachtet dann den echten Prozessabbruch.
 class FakeAudioService:
     def __init__(self):
         self.calls = 0

@@ -217,6 +217,8 @@ void _expectError(AnalysisResultsOutcome? outcome, String message) {
   expect(outcome.message, message);
 }
 
+// Eine Löschung kann beginnen, während die Treffer noch geladen werden. Die Tests
+// vertauschen die Reihenfolge und prüfen, ob das Ergebnis noch angezeigt werden darf.
 void main() {
   testWidgets('fehlende Analyse-API liefert keine Ergebnisaktion', (
     tester,

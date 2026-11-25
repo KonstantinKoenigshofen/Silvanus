@@ -178,6 +178,8 @@ void _expectOutcome(
   expect(outcome.shouldReload, shouldReload);
 }
 
+// Zwischen Löschfrage und Bestätigung kann ein neuer Serverstand eintreffen.
+// Deshalb prüfen die Tests auch, ob ein inzwischen aktiver Auftrag das Löschen sperrt.
 void main() {
   testWidgets(
     'Zulaessigkeit verlangt bekannten inaktiven Status ohne aktuelle Kennung',

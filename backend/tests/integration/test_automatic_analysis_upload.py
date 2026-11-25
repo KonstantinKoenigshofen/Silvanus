@@ -40,6 +40,8 @@ def upload(client, content=None):
     )
 
 
+# Der simulierte Queue-Aufruf ist ein Beobachtungspunkt. In diesem Moment müssen
+# sowohl die WAV als auch ihr Datensatz bereits für den Worker lesbar sein.
 def test_upload_enqueues_only_after_file_and_metadata_are_saved(mock_queue):
     wav = create_wav()
 

@@ -1,5 +1,7 @@
 import 'chat_response.dart';
 
+// Ein Eintrag erscheint schon beim Absenden im Chat. Sein Status bestimmt, ob
+// die Karte einen Wartehinweis, eine Antwort mit Quellen oder einen Fehler zeigt.
 enum ChatExchangeStatus { sending, answered, failed }
 
 enum ChatFailureKind { http, connection, timeout, invalidResponse, unexpected }

@@ -3,6 +3,8 @@ import pytest
 import time
 
 
+# pytest wendet diese Fixture auf jeden Test an. API und Worker sehen dadurch
+# eine temporäre Datenbank und schreiben keine Testaufnahmen in den echten Bestand.
 @pytest.fixture(autouse=True)
 def isolated_test_storage(tmp_path, monkeypatch):
     """Isoliert Dateispeicherung und Datenbank je Test."""

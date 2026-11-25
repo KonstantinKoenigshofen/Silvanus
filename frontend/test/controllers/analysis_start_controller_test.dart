@@ -121,6 +121,8 @@ void _expectFailure(
   expect(outcome.analysisToObserve, isNull);
 }
 
+// HTTP 202 beendet die Startanfrage. Die Aufnahme bleibt trotzdem für weitere Starts
+// gesperrt, bis die Beobachtung den Abschluss des Versuchs erkennt.
 void main() {
   late _Harness harness;
   late RecordingsController controller;

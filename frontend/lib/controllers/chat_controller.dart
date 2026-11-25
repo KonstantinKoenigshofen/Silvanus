@@ -64,6 +64,8 @@ class ChatController extends ChangeNotifier {
     }
     if (_disposed) return false;
 
+    // Der wartende Eintrag wird über seine ID durch Antwort oder Fehler ersetzt.
+    // So bleibt die Frage an derselben Stelle im sichtbaren Verlauf.
     _exchanges = List<ChatExchange>.unmodifiable([
       for (final exchange in _exchanges)
         exchange.id == pending.id ? completed : exchange,

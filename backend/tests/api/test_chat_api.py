@@ -21,6 +21,8 @@ from app.services.agent.agent_protocol import (
 PRIVATE_DETAILS = "secret-api-key /private/silvanus.db SELECT recordings"
 
 
+# Mit einer austauschbaren Factory lässt sich am HTTP-Endpunkt prüfen, welche
+# Fragen den Agenten erreichen und welche zuvor bei der Eingabeprüfung scheitern.
 def _app(factory):
     application = FastAPI()
     application.state.agent_service_factory = factory

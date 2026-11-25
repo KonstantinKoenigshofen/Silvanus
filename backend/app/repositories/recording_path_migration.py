@@ -31,6 +31,8 @@ def _portable_name(recording_id: str, stored: str, upload_dir: Path) -> str | No
     return None
 
 
+# Ältere Datenbanken können den absoluten Pfad vom ursprünglichen Rechner
+# enthalten. Bei eindeutig zuordenbaren Einträgen genügt künftig der WAV-Dateiname.
 def migrate_recording_paths(db_path: Path, upload_dir: Path) -> int:
     directory = Path(upload_dir).resolve()
     changed = 0

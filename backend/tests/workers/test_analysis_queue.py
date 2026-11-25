@@ -8,6 +8,8 @@ from app.workers.analysis_queue import AnalysisQueue
 
 def test_queue_processes_recording_in_background():
     # Arrange
+    # Das Event meldet dem Test, dass der Worker gelaufen ist. Die Thread-ID zeigt
+    # zusätzlich, dass dies außerhalb des aufrufenden Threads geschehen ist.
     processed = Event()
 
     # ID des Threads, der den Test ausführt

@@ -24,6 +24,8 @@ class AnalysisResultsDialog extends StatelessWidget {
     AnalysisResultsState.previous => Icons.history,
   };
 
+  // Der aktuelle Auftragsstatus und die angezeigten Treffer können zu verschiedenen
+  // Versuchen gehören. Bei previous erklärt der Hinweis, was mit dem neueren Versuch geschieht.
   String? get _statusMessage {
     if (results.resultsState == AnalysisResultsState.current) {
       return 'Die Analyse wurde erfolgreich abgeschlossen.';

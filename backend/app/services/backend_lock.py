@@ -7,6 +7,8 @@ from threading import Thread
 
 @contextmanager
 def backend_instance_lock(db_path: Path, *, release_after=None):
+    # Neben der Datenbank hält jede laufende Instanz eine Sperrdatei geöffnet.
+    # Entscheidend ist die Betriebssystem-Sperre auf der Datei, nicht ihre Existenz.
     lock_path = db_path.with_name(db_path.name + ".lock")
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     stream = lock_path.open("a+b")
@@ -29,6 +31,7 @@ def backend_instance_lock(db_path: Path, *, release_after=None):
             raise RuntimeError(
                 "Für diese Datenbank läuft bereits eine Backend-Instanz"
             ) from exc
+        # Solange lifespan innerhalb dieses with-Blocks arbeitet, gehört die Datenbank dieser Instanz.
         yield
     finally:
         def unlock_and_close():

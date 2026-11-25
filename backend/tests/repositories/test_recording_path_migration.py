@@ -45,6 +45,8 @@ def test_unrecognized_paths_are_preserved_and_reported(tmp_path, caplog, stored)
     assert "r1" in caplog.text
 
 
+# Eine Migration kann mehrere Pfade ändern. Der provozierte Fehler zeigt, ob
+# SQLite auch die bis dahin erfolgreichen Änderungen gemeinsam zurücknimmt.
 def test_path_migration_is_atomic_on_database_failure(tmp_path):
     db = tmp_path / "silvanus.db"
     for identifier in ("a", "b"):

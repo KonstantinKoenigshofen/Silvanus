@@ -62,6 +62,8 @@ String _enumName(Object? value) {
   return (value as Enum).name;
 }
 
+// Die Listenansicht und die Uploadbestätigung erhalten unterschiedliche
+// JSON-Formate. Für jedes wird getrennt geprüft, welche Felder erforderlich sind.
 void main() {
   test(
     'liest alle sieben Aufnahmefelder und UTF-8-Dateinamen als typisierte Werte',

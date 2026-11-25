@@ -93,6 +93,8 @@ Future<void> _withScreen(
   }
 }
 
+// Eine verspätete Serverantwort kann nach der Fehlermeldung noch eintreffen.
+// Entscheidend ist, welche Liste und welche Bedienmöglichkeiten die Oberfläche dann zeigt.
 void main() {
   testWidgets(
     'beendet bei einer hängenden Anfangsliste den Ladezustand mit verständlicher Meldung',

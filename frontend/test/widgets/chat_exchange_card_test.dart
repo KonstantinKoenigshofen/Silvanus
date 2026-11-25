@@ -90,6 +90,8 @@ void _expectLoadedIcon(WidgetTester tester, _IconBundle bundle) {
   expect(find.byIcon(Icons.eco_outlined), findsNothing);
 }
 
+// Eine Karte zeigt denselben Eintrag beim Senden, nach der Antwort oder bei
+// einem Fehler. Der Vergleichshinweis gehört zu der Antwort, aus der er stammt.
 void main() {
   testWidgets('zeigt den geprüften Vergleichshinweis direkt bei der Antwort', (
     tester,

@@ -89,6 +89,8 @@ Future<void> _withScreen(
   }
 }
 
+// Chat und Datenbestand teilen sich das App-Gerüst. Beim Tabwechsel soll der
+// bereits laufende Listenabruf weiterhin die ursprüngliche Datenansicht erreichen.
 void main() {
   testWidgets(
     'wechselt zwischen Datenbestand und ehrlichem Chatplatzhalter ohne Neuladen',

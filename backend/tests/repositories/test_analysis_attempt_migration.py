@@ -9,6 +9,8 @@ from app.repositories.recording_repository import (
 )
 
 
+# Der Test beginnt mit dem alten Tabellenaufbau. Erst initialize_database darf
+# die neue Spalte ergänzen, während die vorhandene Aufnahme erhalten bleibt.
 def test_existing_database_gets_analysis_attempt_column(
     tmp_path,
 ):

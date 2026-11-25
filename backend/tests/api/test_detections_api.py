@@ -12,6 +12,8 @@ from app.repositories.detection_repository import (
 )
 
 
+# Beim Lesen der Antworten auf results_state achten. Dieselbe leere Trefferliste
+# kann zu einer ausstehenden Analyse oder einem erfolgreichen Lauf gehören.
 def test_get_detections_returns_successful_analysis_results(
     tmp_path,
     monkeypatch,

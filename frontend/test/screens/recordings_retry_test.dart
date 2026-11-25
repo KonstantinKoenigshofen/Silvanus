@@ -76,6 +76,8 @@ Future<void> _withScreen(
   }
 }
 
+// Nach einem Ladefehler löst die Bedienung von „Erneut versuchen“ einen weiteren
+// Abruf aus. Die Tests prüfen die sichtbaren Zustände davor, währenddessen und danach.
 void main() {
   for (final failure in ['HTTP 500', 'Netzwerkfehler']) {
     testWidgets(

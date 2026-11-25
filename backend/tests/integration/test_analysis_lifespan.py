@@ -6,6 +6,8 @@ from fastapi.testclient import TestClient
 from app import main
 
 
+# Der Kontext des Testclients entspricht dem Starten und Herunterfahren des Servers.
+# An diesen Grenzen muss lifespan die Queue starten und wieder anhalten.
 def test_lifespan_starts_and_stops_analysis_queue(monkeypatch):
     # Arrange
     fake_queue = Mock()

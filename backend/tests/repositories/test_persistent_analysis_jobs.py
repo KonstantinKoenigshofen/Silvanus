@@ -35,6 +35,8 @@ def make_recording(db_path, recording_id="recording-1", status="uploaded"):
     "previous_status,reanalyze",
     [("uploaded", False), ("failed", True)],
 )
+# Die Zustandswechsel lassen sich allein an SQLite prüfen. Ein laufender
+# BirdNET-Prozess ist für das Anfordern und Übernehmen eines Auftrags entbehrlich.
 def test_request_persists_attempt_before_worker_starts(tmp_path, previous_status, reanalyze):
     db_path = tmp_path / "jobs.db"
     make_recording(db_path, status=previous_status)

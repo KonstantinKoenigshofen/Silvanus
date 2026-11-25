@@ -8,6 +8,8 @@ import 'services/analysis_api.dart';
 import 'services/chat_api.dart';
 import 'theme/silvanus_theme.dart';
 
+// Flutter beginnt hier. SilvanusApp baut den gemeinsamen HTTP-Client auf und
+// übergibt den Ansichten die Dienste für Aufnahmen, Analysen und Chat.
 void main() {
   runApp(const SilvanusApp());
 }
@@ -24,7 +26,7 @@ class _SilvanusAppState extends State<SilvanusApp> {
 
   late final RecordingsApi _api;
 
-  // NEU: API zum Starten von BirdNET-Analysen
+  // AnalysisApi bündelt die Aufrufe zum Starten einer Analyse und zum Lesen der Treffer.
   late final AnalysisApi _analysisApi;
   late final ChatApi _chatApi;
 
@@ -32,13 +34,14 @@ class _SilvanusAppState extends State<SilvanusApp> {
   void initState() {
     super.initState();
 
-    // Gemeinsamer HTTP-Client für die APIs
+    // initState läuft beim Anlegen dieses Zustands einmal. Auch wenn Flutter die
+    // Oberfläche neu zeichnet, verwenden die drei Dienste denselben Client.
     _client = http.Client();
 
-    // Bestehende API für Aufnahmen und Uploads
+    // Über RecordingsApi lädt die Datenansicht ihre Liste und sendet WAV-Dateien.
     _api = RecordingsApi(client: _client);
 
-    // NEU: Analyse-API initialisieren
+    // 127.0.0.1 verweist auf das FastAPI-Backend auf demselben Rechner.
     _analysisApi = AnalysisApi(
       client: _client,
       baseUrl: Uri.parse('http://127.0.0.1:8000'),
@@ -81,7 +84,7 @@ class _SilvanusAppState extends State<SilvanusApp> {
     // 3. Dateiinhalt lesen
     final bytes = await file.readAsBytes();
 
-    // Sicherheitshalber erneut prüfen
+    // Die Größenangabe des Dateidialogs kann fehlen. Jetzt ist die tatsächliche Anzahl Bytes bekannt.
     if (bytes.length > maxBytes) {
       throw const RecordingTooLargeException();
     }
@@ -100,11 +103,11 @@ class _SilvanusAppState extends State<SilvanusApp> {
       home: RecordingsScreen(
         api: _api,
 
-        // NEU: Analyse-API an den Screen übergeben
+        // Der Screen reicht diesen Dienst an die Datenansicht und ihren Controller weiter.
         analysisApi: _analysisApi,
         chatApi: _chatApi,
 
-        // Bestehende Dateiauswahl beibehalten
+        // Der Controller kann die Dateiauswahl über diese Funktion anstoßen.
         pickAudioFile: _pickAudioFile,
       ),
     );

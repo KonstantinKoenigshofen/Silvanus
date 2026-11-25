@@ -81,6 +81,8 @@ def claim_queued_analysis(
     """Übernimmt ausschließlich den angegebenen wartenden Auftrag."""
     with closing(sqlite3.connect(db_path)) as connection:
         with connection:
+            # Status und Versuchs-ID stehen zusammen im WHERE. So kann nur genau der
+            # Worker den Auftrag übernehmen, dessen Kennung noch in der Datenbank steht.
             cursor = connection.execute(
                 """
                 UPDATE recordings
@@ -127,6 +129,8 @@ def recover_analysis_jobs(db_path: Path) -> list[dict]:
     with closing(sqlite3.connect(db_path)) as connection:
         with connection:
             connection.execute("BEGIN IMMEDIATE")
+            # Nach dem Neustart läuft kein alter Worker mehr. Ein unterbrochener Versuch
+            # wird als fehlgeschlagen markiert. Gültige wartende Aufträge werden unten wieder ausgelesen.
             connection.execute(
                 """
                 UPDATE recordings

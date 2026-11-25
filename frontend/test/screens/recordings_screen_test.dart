@@ -10,6 +10,8 @@ import 'package:frontend/screens/recordings_screen.dart';
 import 'package:frontend/services/recordings_api.dart';
 import 'package:frontend/services/analysis_api.dart';
 
+// Hier greifen View, Controller und API ineinander. Die simulierten Antworten
+// lassen verschiedene Aufnahmestatus und ihre Auswirkungen auf die Bedienung durchspielen.
 void main() {
   // ---------------------------------------------------------
   // Test 1: Aufnahmen aus der API anzeigen

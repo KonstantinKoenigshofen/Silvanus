@@ -63,7 +63,7 @@ class AnalysisApi {
       );
     }
 
-    // NEU: Analysekennung aus der HTTP-202-Antwort lesen.
+    // Die Versuchs-ID aus HTTP 202 verbindet diesen Start mit späteren Statusmeldungen zu derselben Aufnahme.
     try {
       final decoded = jsonDecode(response.body);
 

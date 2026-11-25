@@ -148,6 +148,8 @@ Future<void> _withScreen(
   }
 }
 
+// Die gleichen Aufnahmen müssen sich bei unterschiedlicher Fensterbreite und
+// Schriftgröße bedienen lassen. Die Tests betrachten deshalb auch die Anordnung der Aktionen.
 void main() {
   testWidgets(
     'Desktop zeigt echte Bestandszahl und ausgerichtete Metadatenspalten',
