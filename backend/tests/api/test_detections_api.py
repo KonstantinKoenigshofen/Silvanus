@@ -3,7 +3,7 @@ import sqlite3
 
 from fastapi.testclient import TestClient
 
-from app import main
+from app import config, main
 from app.repositories.recording_repository import (
     initialize_database,
 )
@@ -22,7 +22,7 @@ def test_get_detections_returns_successful_analysis_results(
     db_path = tmp_path / "silvanus-test.db"
     initialize_database(db_path)
 
-    monkeypatch.setattr(main, "DB_PATH", db_path)
+    monkeypatch.setattr(config, "DB_PATH", db_path)
 
     recording_id = "recording-123"
     successful_at = "2026-10-20T12:00:00+00:00"
@@ -99,7 +99,7 @@ def test_get_detections_returns_previous_results_after_failed_reanalysis(
     db_path = tmp_path / "ecosense-test.db"
     initialize_database(db_path)
 
-    monkeypatch.setattr(main, "DB_PATH", db_path)
+    monkeypatch.setattr(config, "DB_PATH", db_path)
 
     recording_id = "recording-123"
     previous_success = "2026-10-19T12:00:00+00:00"
@@ -173,7 +173,7 @@ def test_get_detections_returns_404_for_missing_recording(
     db_path = tmp_path / "ecosense-test.db"
     initialize_database(db_path)
 
-    monkeypatch.setattr(main, "DB_PATH", db_path)
+    monkeypatch.setattr(config, "DB_PATH", db_path)
 
     client = TestClient(main.app)
 
@@ -193,7 +193,7 @@ def test_get_detections_returns_none_before_first_analysis(
     db_path = tmp_path / "ecosense-test.db"
     initialize_database(db_path)
 
-    monkeypatch.setattr(main, "DB_PATH", db_path)
+    monkeypatch.setattr(config, "DB_PATH", db_path)
 
     recording_id = "recording-123"
 
@@ -239,7 +239,7 @@ def test_get_detections_returns_current_with_empty_results(
     db_path = tmp_path / "ecosense-test.db"
     initialize_database(db_path)
 
-    monkeypatch.setattr(main, "DB_PATH", db_path)
+    monkeypatch.setattr(config, "DB_PATH", db_path)
 
     recording_id = "recording-123"
     successful_at = "2026-10-20T12:00:00+00:00"

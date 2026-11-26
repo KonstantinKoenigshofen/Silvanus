@@ -7,7 +7,7 @@ from threading import Event
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app import config, main
 from tests.analysis_examples import analysis_result
 
 from app.repositories.analysis_job_repository import request_recording_analysis, recover_analysis_jobs
@@ -137,13 +137,13 @@ def test_failed_shutdown_keeps_database_locked_until_writer_exits(monkeypatch):
                 queue.submit("a", analysis_attempt_id="a1")
                 assert entered.wait(2)
         with pytest.raises(RuntimeError, match="bereits"):
-            with backend_instance_lock(main.DB_PATH):
+            with backend_instance_lock(config.DB_PATH):
                 pass
         release.set()
 
         def lock_is_available():
             try:
-                with backend_instance_lock(main.DB_PATH):
+                with backend_instance_lock(config.DB_PATH):
                     return True
             except RuntimeError:
                 return False

@@ -16,7 +16,8 @@ from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app import config, main
+from app.api import analysis as analysis_api
 from app.repositories.recording_repository import create_recording, initialize_database
 
 
@@ -96,16 +97,16 @@ def _assert_deleted(storage):
 @pytest.fixture
 def storage(tmp_path, monkeypatch):
     # Refuse to write if this file was accidentally run without our conftest.
-    assert Path(main.DB_PATH).parent == tmp_path
-    assert Path(main.UPLOAD_DIR) == tmp_path / "recordings"
-    main.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    initialize_database(main.DB_PATH)
+    assert Path(config.DB_PATH).parent == tmp_path
+    assert Path(config.UPLOAD_DIR) == tmp_path / "recordings"
+    config.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    initialize_database(config.DB_PATH)
     result = SimpleNamespace(
-        db=Path(main.DB_PATH),
-        directory=Path(main.UPLOAD_DIR),
-        file=Path(main.UPLOAD_DIR) / f"{RECORDING_ID}.wav",
-        other_file=Path(main.UPLOAD_DIR) / f"{OTHER_ID}.wav",
-        stage=Path(main.UPLOAD_DIR) / f".silvanus-delete-{RECORDING_ID}.wav",
+        db=Path(config.DB_PATH),
+        directory=Path(config.UPLOAD_DIR),
+        file=Path(config.UPLOAD_DIR) / f"{RECORDING_ID}.wav",
+        other_file=Path(config.UPLOAD_DIR) / f"{OTHER_ID}.wav",
+        stage=Path(config.UPLOAD_DIR) / f".silvanus-delete-{RECORDING_ID}.wav",
         tmp=tmp_path,
     )
     result.file.write_bytes(AUDIO)
@@ -372,7 +373,7 @@ def test_delete_serializes_with_a_concurrent_analysis_request(storage, monkeypat
     release = Event()
     analysis_entered = Event()
     original_rename, original_replace = os.rename, os.replace
-    original_find = main.find_recording
+    original_find = analysis_api.find_recording
 
     def guarded(operation):
         def move(source, target, *args, **kwargs):
@@ -399,7 +400,7 @@ def test_delete_serializes_with_a_concurrent_analysis_request(storage, monkeypat
             with closing(sqlite3.connect(storage.db, timeout=0)) as probe:
                 with pytest.raises(sqlite3.OperationalError, match="locked"):
                     probe.execute("BEGIN IMMEDIATE")
-            patch.setattr(main, "find_recording", observed_find)
+            patch.setattr(analysis_api, "find_recording", observed_find)
             analysis = executor.submit(
                 storage.client.post,
                 f"/recordings/{RECORDING_ID}/analyze",

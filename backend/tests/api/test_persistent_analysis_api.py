@@ -7,7 +7,7 @@ from unittest.mock import Mock, call
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app import config, main
 from app.repositories.recording_repository import create_recording, get_recording, initialize_database
 
 
@@ -21,8 +21,8 @@ def queue(monkeypatch):
 
 
 def add_recording(recording_id, status="uploaded"):
-    create_recording(main.DB_PATH, recording_id, recording_id + ".wav", Path(recording_id + ".wav"))
-    with sqlite3.connect(main.DB_PATH) as connection:
+    create_recording(config.DB_PATH, recording_id, recording_id + ".wav", Path(recording_id + ".wav"))
+    with sqlite3.connect(config.DB_PATH) as connection:
         connection.execute("UPDATE recordings SET status=? WHERE id=?", (status, recording_id))
 
 
@@ -30,8 +30,8 @@ def add_recording(recording_id, status="uploaded"):
 # wartenden Aufträge und deren ursprüngliche IDs stehen noch in SQLite.
 def seed_persisted_jobs():
     # This database snapshot represents durable jobs left by an earlier process.
-    initialize_database(main.DB_PATH)
-    with sqlite3.connect(main.DB_PATH) as connection:
+    initialize_database(config.DB_PATH)
+    with sqlite3.connect(config.DB_PATH) as connection:
         columns = {r[1] for r in connection.execute("PRAGMA table_info(recordings)")}
         for column in ["current_analysis_attempt_id", "analysis_queued_at"]:
             if column not in columns:
@@ -41,7 +41,7 @@ def seed_persisted_jobs():
         ("earlier", "attempt-earlier", "2026-10-23T10:00:00+00:00"),
     ]:
         add_recording(recording_id, "queued")
-        with sqlite3.connect(main.DB_PATH) as connection:
+        with sqlite3.connect(config.DB_PATH) as connection:
             connection.execute(
                 "UPDATE recordings SET current_analysis_attempt_id=?, analysis_queued_at=? WHERE id=?",
                 (attempt, timestamp, recording_id),
@@ -57,11 +57,11 @@ def test_upload_saves_attempt_before_notifying_queue(queue):
         audio.writeframes(b"\x00\x00" * 160)
 
     def accept(recording_id, **kwargs):
-        row = get_recording(main.DB_PATH, recording_id)
+        row = get_recording(config.DB_PATH, recording_id)
         assert row["status"] == "queued"
         assert row["current_analysis_attempt_id"] == kwargs["analysis_attempt_id"]
         assert row["analysis_queued_at"] is not None
-        assert (main.UPLOAD_DIR / row["file_path"]).read_bytes() == buffer.getvalue()
+        assert (config.UPLOAD_DIR / row["file_path"]).read_bytes() == buffer.getvalue()
         return True
 
     queue.submit.side_effect = accept
@@ -96,7 +96,7 @@ def test_failed_ram_submission_restores_previous_state(previous, queue):
     add_recording("one", previous)
 
     def stopped(recording_id, **kwargs):
-        assert get_recording(main.DB_PATH, recording_id)["status"] == "queued"
+        assert get_recording(config.DB_PATH, recording_id)["status"] == "queued"
         raise RuntimeError("Queue stopped")
 
     queue.submit.side_effect = stopped
@@ -104,7 +104,7 @@ def test_failed_ram_submission_restores_previous_state(previous, queue):
         "/recordings/one/analyze", json={"reanalyze": previous != "uploaded"}
     )
     assert response.status_code == 503
-    row = get_recording(main.DB_PATH, "one")
+    row = get_recording(config.DB_PATH, "one")
     assert row["status"] == previous
     assert row["current_analysis_attempt_id"] is None
     assert row["analysis_queued_at"] is None
@@ -114,11 +114,11 @@ def test_startup_marks_legacy_processing_as_failed(queue):
     add_recording("interrupted", "processing")
     add_recording("untouched", "uploaded")
     with TestClient(main.app):
-        row = get_recording(main.DB_PATH, "interrupted")
+        row = get_recording(config.DB_PATH, "interrupted")
         assert row["status"] == "failed"
         assert row["current_analysis_attempt_id"] is None
         assert row["last_completed_analysis_attempt_id"] is None
-        assert get_recording(main.DB_PATH, "untouched")["status"] == "uploaded"
+        assert get_recording(config.DB_PATH, "untouched")["status"] == "uploaded"
     queue.submit.assert_not_called()
 
 
@@ -147,7 +147,7 @@ def test_failed_replay_aborts_start_and_keeps_durable_jobs(failure, queue):
     queue.stop.assert_called_once()
     assert main.app.state.analysis_queue is None
     for recording_id in ["earlier", "later"]:
-        assert get_recording(main.DB_PATH, recording_id)["status"] == "queued"
+        assert get_recording(config.DB_PATH, recording_id)["status"] == "queued"
     # The instance lock must also be released after a startup failure.
     queue.submit.side_effect = None
     queue.submit.return_value = True

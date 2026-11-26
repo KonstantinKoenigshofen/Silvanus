@@ -7,7 +7,8 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app import config, main
+from app.api import recordings
 from tests.analysis_examples import analysis_result
 
 from app.repositories.detection_repository import list_detections
@@ -46,11 +47,11 @@ def test_upload_enqueues_only_after_file_and_metadata_are_saved(mock_queue):
     wav = create_wav()
 
     def accept(recording_id, *, analysis_attempt_id):
-        recording = get_recording(main.DB_PATH, recording_id)
+        recording = get_recording(config.DB_PATH, recording_id)
         assert recording is not None
         assert recording["status"] == "queued"
         assert recording["current_analysis_attempt_id"] == analysis_attempt_id
-        assert (main.UPLOAD_DIR / recording["file_path"]).read_bytes() == wav
+        assert (config.UPLOAD_DIR / recording["file_path"]).read_bytes() == wav
         assert str(UUID(analysis_attempt_id)) == analysis_attempt_id
         return True
 
@@ -88,9 +89,9 @@ def test_queue_failure_preserves_upload_and_reports_no_analysis_attempt(
     assert data["analysis_attempt_id"] is None
     assert isinstance(data["analysis_error"], str)
     assert data["analysis_error"]
-    recording = get_recording(main.DB_PATH, data["id"])
+    recording = get_recording(config.DB_PATH, data["id"])
     assert recording["status"] == "uploaded"
-    assert (main.UPLOAD_DIR / recording["file_path"]).read_bytes() == create_wav()
+    assert (config.UPLOAD_DIR / recording["file_path"]).read_bytes() == create_wav()
 
 
 @pytest.mark.parametrize("failure", ["invalid", "too_large"])
@@ -100,24 +101,24 @@ def test_rejected_upload_does_not_enqueue_analysis(failure, mock_queue, monkeypa
         expected_status = 400
     else:
         content = create_wav()
-        monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", len(content) - 1)
+        monkeypatch.setattr(config, "MAX_UPLOAD_BYTES", len(content) - 1)
         expected_status = 413
 
     response = upload(TestClient(main.app), content)
 
     assert response.status_code == expected_status
     mock_queue.submit.assert_not_called()
-    assert list(main.UPLOAD_DIR.glob("*.wav")) == []
+    assert list(config.UPLOAD_DIR.glob("*.wav")) == []
 
 
 def test_database_failure_removes_file_and_does_not_enqueue(mock_queue, monkeypatch):
-    monkeypatch.setattr(main, "create_recording", Mock(side_effect=OSError("DB failed")))
+    monkeypatch.setattr(recordings, "create_recording", Mock(side_effect=OSError("DB failed")))
 
     response = upload(TestClient(main.app, raise_server_exceptions=False))
 
     assert response.status_code == 500
     mock_queue.submit.assert_not_called()
-    assert list(main.UPLOAD_DIR.glob("*.wav")) == []
+    assert list(config.UPLOAD_DIR.glob("*.wav")) == []
 
 
 def test_upload_automatically_processes_and_saves_results(monkeypatch, wait_for_analysis):
@@ -145,9 +146,9 @@ def test_upload_automatically_processes_and_saves_results(monkeypatch, wait_for_
         wait_for_analysis(data["id"])
 
     # Completion is awaited explicitly before stopping the application.
-    recording = get_recording(main.DB_PATH, data["id"])
+    recording = get_recording(config.DB_PATH, data["id"])
     assert recording["status"] == "done"
     assert recording["last_completed_analysis_attempt_id"] == data["analysis_attempt_id"]
-    assert analyzed_paths == [(main.UPLOAD_DIR / recording["file_path"])]
-    assert list_detections(main.DB_PATH, data["id"]) == expected_detections
+    assert analyzed_paths == [(config.UPLOAD_DIR / recording["file_path"])]
+    assert list_detections(config.DB_PATH, data["id"]) == expected_detections
     loader.assert_not_called()

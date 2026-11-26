@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 from fastapi.testclient import TestClient
 
-from app import main
+from app import config, main
 from tests.analysis_examples import analysis_result
 
 from app.repositories.recording_repository import (
@@ -28,10 +28,10 @@ def test_http_analysis_processes_recording_and_saves_results(
     db_path = tmp_path / "ecosense-test.db"
     initialize_database(db_path)
 
-    monkeypatch.setattr(main, "DB_PATH", db_path)
+    monkeypatch.setattr(config, "DB_PATH", db_path)
 
     recording_id = "recording-123"
-    audio_path = main.UPLOAD_DIR / f"{recording_id}.wav"
+    audio_path = config.UPLOAD_DIR / f"{recording_id}.wav"
     audio_path.parent.mkdir(parents=True, exist_ok=True)
 
     # Eine kleine, gültige WAV-Datei erzeugen

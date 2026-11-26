@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app import config, main
 from app.services.agent import agent_factory
 from app.services.agent.agent_protocol import AgentResponse
 from app.services.agent.gemini_model import GeminiModel
@@ -51,9 +51,9 @@ def test_chat_compares_old_and_new_success_with_their_original_settings(monkeypa
                              source_ids=tuple(row["source_id"] for row in rows))
 
     monkeypatch.setattr(main.app.state, "agent_service_factory", lambda: AgentService(
-        model=Model(), read_tools=AgentReadTools(main.DB_PATH)))
+        model=Model(), read_tools=AgentReadTools(config.DB_PATH)))
     inference = Mock()
-    worker = AnalysisWorker(inference, main.DB_PATH)
+    worker = AnalysisWorker(inference, config.DB_PATH)
     with TestClient(main.app) as client:
         def analyze(filename, version, threshold):
             uploaded = client.post("/recordings", files={"file": (filename, _wav(), "audio/wav")}).json()
@@ -112,7 +112,7 @@ def test_chat_factory_is_lazy_and_uses_the_current_database_path(monkeypatch, tm
         assert paths == []
         assert client.post("/chat", json={"question": " "}).status_code == 422
         assert paths == []
-        monkeypatch.setattr(main, "DB_PATH", changed_path)
+        monkeypatch.setattr(config, "DB_PATH", changed_path)
         response = client.post("/chat", json={"question": "Frage"})
 
     assert response.status_code == 200
@@ -151,10 +151,10 @@ def test_real_http_endpoint_reads_sqlite_and_returns_sources_without_changing_th
     monkeypatch.setattr(agent_factory.GeminiModel, "from_environment", classmethod(lambda cls: model), raising=False)
 
     with TestClient(main.app) as client:
-        create_recording(main.DB_PATH, "r1", filename, main.UPLOAD_DIR / "private-internal.wav")
-        before = hashlib.sha256(main.DB_PATH.read_bytes()).hexdigest()
+        create_recording(config.DB_PATH, "r1", filename, config.UPLOAD_DIR / "private-internal.wav")
+        before = hashlib.sha256(config.DB_PATH.read_bytes()).hexdigest()
         response = client.post("/chat", json={"question": "Welche Aufnahmen gibt es?"})
-        after = hashlib.sha256(main.DB_PATH.read_bytes()).hexdigest()
+        after = hashlib.sha256(config.DB_PATH.read_bytes()).hexdigest()
 
     assert response.status_code == 200
     assert len(requests) == 2

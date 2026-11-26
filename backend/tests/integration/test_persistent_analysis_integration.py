@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app import config, main
 from tests.analysis_examples import analysis_result
 
 from app.repositories.analysis_job_repository import request_recording_analysis
@@ -37,11 +37,11 @@ def save_queued_recording(recording_id, attempt_id):
         audio.setsampwidth(2)
         audio.setframerate(16000)
         audio.writeframes(b"\x00\x00" * 160)
-    main.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    path = main.UPLOAD_DIR / (recording_id + ".wav")
+    config.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    path = config.UPLOAD_DIR / (recording_id + ".wav")
     path.write_bytes(buffer.getvalue())
-    create_recording(main.DB_PATH, recording_id, path.name, path)
-    assert request_recording_analysis(main.DB_PATH, recording_id, attempt_id) == "uploaded"
+    create_recording(config.DB_PATH, recording_id, path.name, path)
+    assert request_recording_analysis(config.DB_PATH, recording_id, attempt_id) == "uploaded"
     return path
 
 
@@ -53,13 +53,13 @@ def test_restart_replays_saved_job_without_new_upload_or_new_attempt(inference, 
     # No RAM queue was notified: simulate a crash immediately after DB commit.
     with TestClient(main.app):
         wait_for_analysis("survivor")
-    row = get_recording(main.DB_PATH, "survivor")
+    row = get_recording(config.DB_PATH, "survivor")
     assert row["status"] == "done"
     assert row["last_completed_analysis_attempt_id"] == "persisted-attempt"
     assert row["current_analysis_attempt_id"] is None
     assert row["analysis_queued_at"] is None
     assert paths == [path]
-    assert list_detections(main.DB_PATH, "survivor") == expected
+    assert list_detections(config.DB_PATH, "survivor") == expected
     # Another restart must not process a completed job again.
     with TestClient(main.app):
         pass
@@ -94,8 +94,8 @@ def test_partial_replay_preserves_unfinished_jobs_for_next_start(inference, monk
             pytest.fail("Replay should fail")
     assert main.app.state.analysis_queue is None
     # The first job may already have finished, or may still be durably queued.
-    assert get_recording(main.DB_PATH, "first")["status"] in ("done", "queued")
-    row = get_recording(main.DB_PATH, "second")
+    assert get_recording(config.DB_PATH, "first")["status"] in ("done", "queued")
+    row = get_recording(config.DB_PATH, "second")
     assert row["status"] == "queued"
     assert row["current_analysis_attempt_id"] == "second-attempt"
     assert paths in ([], [first_path])
@@ -104,5 +104,5 @@ def test_partial_replay_preserves_unfinished_jobs_for_next_start(inference, monk
         wait_for_analysis("first")
         wait_for_analysis("second")
     assert paths == [first_path, second_path]
-    assert get_recording(main.DB_PATH, "second")["last_completed_analysis_attempt_id"] == "second-attempt"
+    assert get_recording(config.DB_PATH, "second")["last_completed_analysis_attempt_id"] == "second-attempt"
     loader.assert_not_called()

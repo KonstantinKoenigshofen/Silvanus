@@ -5,7 +5,7 @@ from unittest.mock import ANY
 
 from fastapi.testclient import TestClient
 
-from app import main
+from app import config, main
 from app.repositories.recording_repository import (
     initialize_database,
 )
@@ -21,7 +21,7 @@ def test_start_analysis_queues_uploaded_recording(
     db_path = tmp_path / "silvanus-test.db"
     initialize_database(db_path)
 
-    monkeypatch.setattr(main, "DB_PATH", db_path)
+    monkeypatch.setattr(config, "DB_PATH", db_path)
 
     recording_id = "recording-123"
 
@@ -96,7 +96,7 @@ def test_start_analysis_returns_404_for_missing_recording(
     db_path = tmp_path / "silvanus-test.db"
     initialize_database(db_path)
 
-    monkeypatch.setattr(main, "DB_PATH", db_path)
+    monkeypatch.setattr(config, "DB_PATH", db_path)
 
     analysis_queue = Mock()
     monkeypatch.setattr(
@@ -133,7 +133,7 @@ def test_start_analysis_rejects_invalid_recording_status(
     db_path = tmp_path / "silvanus-test.db"
     initialize_database(db_path)
 
-    monkeypatch.setattr(main, "DB_PATH", db_path)
+    monkeypatch.setattr(config, "DB_PATH", db_path)
 
     recording_id = "recording-123"
 
@@ -192,7 +192,7 @@ def test_start_analysis_rejects_already_queued_recording(
     db_path = tmp_path / "silvanus-test.db"
     initialize_database(db_path)
 
-    monkeypatch.setattr(main, "DB_PATH", db_path)
+    monkeypatch.setattr(config, "DB_PATH", db_path)
 
     recording_id = "recording-123"
 
@@ -256,7 +256,7 @@ def test_start_analysis_returns_503_when_queue_unavailable(
     db_path = tmp_path / "silvanus-test.db"
     initialize_database(db_path)
 
-    monkeypatch.setattr(main, "DB_PATH", db_path)
+    monkeypatch.setattr(config, "DB_PATH", db_path)
 
     recording_id = "recording-123"
 
@@ -325,7 +325,7 @@ def test_start_analysis_returns_503_when_queue_is_stopping(
     db_path = tmp_path / "silvanus-test.db"
     initialize_database(db_path)
 
-    monkeypatch.setattr(main, "DB_PATH", db_path)
+    monkeypatch.setattr(config, "DB_PATH", db_path)
 
     recording_id = "recording-123"
 
@@ -403,7 +403,7 @@ def test_start_analysis_retries_failed_legacy_recording_with_previous_results(
     db_path = tmp_path / "silvanus-test.db"
     initialize_database(db_path)
 
-    monkeypatch.setattr(main, "DB_PATH", db_path)
+    monkeypatch.setattr(config, "DB_PATH", db_path)
 
     recording_id = "recording-123"
     previous_success = "2026-10-19T12:00:00+00:00"

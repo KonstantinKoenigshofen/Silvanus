@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from unittest.mock import Mock
 
-from app import main
+from app import config, main
 from app.workers.analysis_queue import AnalysisQueue
 
 
@@ -61,7 +61,7 @@ def test_upload_and_update_observation_context():
 
 
 def test_old_observation_starts_unknown_and_can_be_completed_after_migration():
-    with sqlite3.connect(main.DB_PATH) as db:
+    with sqlite3.connect(config.DB_PATH) as db:
         db.execute("CREATE TABLE recordings (id TEXT PRIMARY KEY, filename TEXT, file_path TEXT, "
                    "status TEXT, uploaded_at TEXT, last_successful_analysis_at TEXT)")
         db.execute("INSERT INTO recordings VALUES ('old','old.wav','old.wav','done','upload','analysis')")
@@ -70,7 +70,7 @@ def test_old_observation_starts_unknown_and_can_be_completed_after_migration():
     assert row["recorded_at"] is None and row["location"] is None
     results = client.get(f"{path}/detections").json()
     assert client.patch(path, json={"recorded_at": "2025-06-11T05:30Z"}).status_code == 204
-    main.initialize_database(main.DB_PATH)
+    main.initialize_database(config.DB_PATH)
     detail = client.get(path).json()
     assert detail["recorded_at"] == "2025-06-11T05:30:00+00:00"
     assert (detail["location"], detail["status"], detail["uploaded_at"]) == (None, "done", "upload")
@@ -86,7 +86,7 @@ def test_invalid_context_never_saves_a_partial_upload_or_edit(bad):
     files = {"file": ("wald.wav", create_test_wav(), "audio/wav")}
     assert client.post("/recordings", files=files, data=bad).status_code == 422
     assert client.get("/recordings").json() == []
-    assert not list(main.UPLOAD_DIR.glob("*.wav"))
+    assert not list(config.UPLOAD_DIR.glob("*.wav"))
     main.app.state.analysis_queue.submit.assert_not_called()
     path = "/recordings/" + client.post("/recordings", files=files).json()["id"]
     before = client.get(path).json()
@@ -103,7 +103,7 @@ def test_context_patch_requires_an_existing_recording_and_only_allows_observatio
 def test_upload_wav_creates_recording(tmp_path, monkeypatch):
     # Temporäres Speicherverzeichnis verwenden
     monkeypatch.setattr(
-        "app.main.UPLOAD_DIR",
+        "app.config.UPLOAD_DIR",
         tmp_path
     )
 
@@ -131,7 +131,7 @@ def test_upload_wav_creates_recording(tmp_path, monkeypatch):
 def test_upload_saves_file(tmp_path, monkeypatch):
     # Arrange: Temporäres Speicherverzeichnis festlegen
     monkeypatch.setattr(
-        "app.main.UPLOAD_DIR",
+        "app.config.UPLOAD_DIR",
         tmp_path,
         raising=False,
     )
@@ -163,7 +163,7 @@ def test_upload_saves_file(tmp_path, monkeypatch):
 def test_rejects_non_wav_file(tmp_path, monkeypatch):
     # Arrange: Temporäres Speicherverzeichnis
     monkeypatch.setattr(
-        "app.main.UPLOAD_DIR",
+        "app.config.UPLOAD_DIR",
         tmp_path,
     )
 
@@ -189,7 +189,7 @@ def test_rejects_non_wav_file(tmp_path, monkeypatch):
 def test_rejects_fake_wav_file(tmp_path, monkeypatch):
     # Arrange
     monkeypatch.setattr(
-        "app.main.UPLOAD_DIR",
+        "app.config.UPLOAD_DIR",
         tmp_path
     )
 
@@ -219,13 +219,13 @@ def test_rejects_file_exceeding_size_limit(
 ):
     # Arrange: Temporäres Speicherverzeichnis
     monkeypatch.setattr(
-        "app.main.UPLOAD_DIR",
+        "app.config.UPLOAD_DIR",
         tmp_path
     )
 
     # Limit auf 1024 setzten (wegen weniger BEarbeiungszeit) und eine Datei über dem Limit erstellen
     monkeypatch.setattr(
-        "app.main.MAX_UPLOAD_BYTES",
+        "app.config.MAX_UPLOAD_BYTES",
         1024,
         raising=False
     )
@@ -270,12 +270,12 @@ def test_upload_size_boundary(
     upload_dir = tmp_path / "recordings"
 
     monkeypatch.setattr(
-        "app.main.UPLOAD_DIR",
+        "app.config.UPLOAD_DIR",
         upload_dir,
     )
 
     monkeypatch.setattr(
-        "app.main.MAX_UPLOAD_BYTES",
+        "app.config.MAX_UPLOAD_BYTES",
         len(wav_content) + offset,
     )
 

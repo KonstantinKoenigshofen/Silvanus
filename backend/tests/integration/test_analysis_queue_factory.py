@@ -2,7 +2,7 @@ from unittest.mock import Mock
 
 import birdnet
 
-from app import main
+from app import config, main
 from app.services.birdnet.birdnet_service import BirdNETService
 from app.services.birdnet.process_birdnet_service import ProcessBirdNETService, create_birdnet_service
 from app.services.recordings.recording_analysis_service import RecordingAnalysisService
@@ -14,7 +14,7 @@ from app.workers.analysis_worker import AnalysisWorker
 # gehört zum ersten Auftrag im Kindprozess. Der Test prüft diese Trennung.
 def test_factory_builds_queue_without_loading_birdnet(tmp_path, monkeypatch):
     db_path = tmp_path / "silvanus-test.db"
-    monkeypatch.setattr(main, "DB_PATH", db_path)
+    monkeypatch.setattr(config, "DB_PATH", db_path)
     model_loader = Mock(side_effect=AssertionError("BirdNET was loaded too early"))
     monkeypatch.setattr(birdnet, "load", model_loader)
     queue = main.create_analysis_queue()
@@ -24,7 +24,7 @@ def test_factory_builds_queue_without_loading_birdnet(tmp_path, monkeypatch):
     service = queue.worker.analysis_service
     assert isinstance(service, RecordingAnalysisService)
     assert service.db_path == db_path
-    assert service.upload_dir == main.UPLOAD_DIR
+    assert service.upload_dir == config.UPLOAD_DIR
     assert isinstance(service.birdnet_service, ProcessBirdNETService)
     assert service.birdnet_service.process_id is None
     model_loader.assert_not_called()
