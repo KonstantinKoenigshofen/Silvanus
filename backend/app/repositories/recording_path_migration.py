@@ -10,6 +10,7 @@ from app.storage_paths import contains_parent_reference, recording_file_name
 logger = logging.getLogger(__name__)
 
 
+# Ermittelt für bekannte alte Pfadformate den portablen WAV-Dateinamen.
 def _portable_name(recording_id: str, stored: str, upload_dir: Path) -> str | None:
     try:
         name = recording_file_name(recording_id)

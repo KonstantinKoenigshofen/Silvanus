@@ -6,10 +6,12 @@ import re
 import stat
 
 
+# Leitet aus einem gemeinsamen Datenordner die Pfade für SQLite und WAV-Dateien ab.
 @dataclass(frozen=True)
 class StoragePaths:
     data_dir: Path
 
+    # Wählt den Datenordner aus der Umgebung oder verwendet den Standardordner im Projekt.
     @classmethod
     def from_environment(cls, project_root: Path):
         # SILVANUS_DATA_DIR kann Datenbank und Audiodateien zusammen an einen anderen Ort verlegen.
@@ -23,25 +25,30 @@ class StoragePaths:
             raise ValueError("SILVANUS_DATA_DIR muss ein absoluter Pfad sein")
         return cls(directory.resolve())
 
+    # Liefert den Pfad zur SQLite-Datei innerhalb des gewählten Datenordners.
     @property
     def db_path(self) -> Path:
         return self.data_dir / "silvanus.db"
 
+    # Liefert den Ordner, in dem Silvanus die WAV-Dateien verwaltet.
     @property
     def upload_dir(self) -> Path:
         return self.data_dir / "recordings"
 
 
+# Erzeugt aus einer zulässigen Aufnahme-ID den Dateinamen im Aufnahmespeicher.
 def recording_file_name(recording_id: str) -> str:
     if not isinstance(recording_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", recording_id):
         raise ValueError("Die Aufnahme-ID ist für den Dateispeicher nicht zulässig.")
     return f"{recording_id}.wav"
 
 
+# Erkennt übergeordnete Pfadbestandteile in Windows- und POSIX-Schreibweise.
 def contains_parent_reference(value: str) -> bool:
     return any(".." in kind(value).parts for kind in (PurePosixPath, PureWindowsPath))
 
 
+# Ermittelt den zulässigen WAV-Pfad für diese Aufnahme im konfigurierten Datenordner.
 def resolve_recording_path(upload_dir: Path, recording_id: str, stored_path: str) -> Path:
     """Resolve only this recording in the configured directory, never the CWD.
 

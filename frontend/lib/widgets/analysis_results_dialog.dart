@@ -1,3 +1,6 @@
+// Zeigt den gespeicherten Ergebnisstand einer Aufnahme mit Herkunft und
+// gegebenenfalls Treffern.
+
 import 'package:flutter/material.dart';
 
 import '../models/analysis_results.dart';
@@ -6,11 +9,15 @@ import '../models/recording.dart';
 // Bestehende Imports des Zustands über den Dialog bleiben gültig.
 export '../models/analysis_results.dart' show AnalysisResultsState;
 
+/// Zeigt den übergebenen Analysestand, die Modellangaben und die einzelnen
+/// Treffer.
 class AnalysisResultsDialog extends StatelessWidget {
   final AnalysisResults results;
 
+  /// Übernimmt den gelesenen Ergebnisstand für die Anzeige im Dialog.
   const AnalysisResultsDialog({super.key, required this.results});
 
+  /// Wählt die Überschrift für fehlende, aktuelle oder frühere Analyseergebnisse.
   String get _heading => switch (results.resultsState) {
     AnalysisResultsState.none =>
       'Noch keine erfolgreichen Analyseergebnisse vorhanden',
@@ -18,6 +25,7 @@ class AnalysisResultsDialog extends StatelessWidget {
     AnalysisResultsState.previous => 'Ergebnisse einer früheren Analyse',
   };
 
+  /// Wählt das Symbol, das den Ergebniszustand kennzeichnet.
   IconData get _icon => switch (results.resultsState) {
     AnalysisResultsState.none => Icons.info_outline,
     AnalysisResultsState.current => Icons.check_circle_outline,
@@ -41,11 +49,13 @@ class AnalysisResultsDialog extends StatelessWidget {
     };
   }
 
+  /// Formatiert eine Konfidenz als Prozentzahl mit deutschem Dezimaltrennzeichen.
   String _percent(double value) => (value * 100)
       .toStringAsFixed(4)
       .replaceFirst(RegExp(r'\.?0+$'), '')
       .replaceAll('.', ',');
 
+  /// Baut den Dialogkopf mit Ergebnisstatus und vorhandenen Modellangaben.
   Widget _buildHeader() {
     final statusMessage = _statusMessage;
     final provenance = results.provenance;
@@ -94,6 +104,7 @@ class AnalysisResultsDialog extends StatelessWidget {
     );
   }
 
+  /// Stellt Art, Zeitfenster und Konfidenz eines einzelnen Treffers dar.
   Widget _buildDetection(AudioDetection detection) {
     final confidence = detection.confidence;
     final startSeconds = detection.startSeconds;
@@ -113,6 +124,7 @@ class AnalysisResultsDialog extends StatelessWidget {
     );
   }
 
+  /// Setzt den Dialog aus Zusammenfassung, Treffern und Schließen-Aktion zusammen.
   @override
   Widget build(BuildContext context) {
     final resultCount = results.detections.isEmpty

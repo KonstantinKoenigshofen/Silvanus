@@ -1,3 +1,6 @@
+# Prüft, wie ein erfolgreicher WAV-Upload den Analyseauftrag auslöst und Queuefehler
+# behandelt.
+
 import io
 import wave
 from pathlib import Path
@@ -16,6 +19,7 @@ from app.repositories.recording_repository import get_recording
 from app.workers.analysis_queue import AnalysisQueue
 
 
+# Erzeugt die Bytes einer kleinen gültigen WAV für den Upload.
 def create_wav():
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as audio:
@@ -26,14 +30,16 @@ def create_wav():
     return buffer.getvalue()
 
 
+# Ersetzt die laufende Queue durch ein im Test beobachtbares Gegenstück.
 @pytest.fixture
-def mock_queue(monkeypatch):
+def mock_queue(prepared_database, monkeypatch):
     queue = Mock(spec=AnalysisQueue)
     queue.submit.return_value = True
     monkeypatch.setattr(main.app.state, "analysis_queue", queue, raising=False)
     return queue
 
 
+# Sendet Testdaten als WAV-Formularfeld an die Uploadroute.
 def upload(client, content=None):
     return client.post(
         "/recordings",
@@ -46,6 +52,8 @@ def upload(client, content=None):
 def test_upload_enqueues_only_after_file_and_metadata_are_saved(mock_queue):
     wav = create_wav()
 
+    # Kontrolliert bei der Übergabe an die Queue die bereits gespeicherte WAV und ihren
+    # Datensatz.
     def accept(recording_id, *, analysis_attempt_id):
         recording = get_recording(config.DB_PATH, recording_id)
         assert recording is not None
@@ -69,9 +77,14 @@ def test_upload_enqueues_only_after_file_and_metadata_are_saved(mock_queue):
     )
 
 
-@pytest.mark.parametrize("failure", ["missing", "stopped", "rejected"])
+# Prüft, dass bei einem Queuefehler der Upload erhalten bleibt und kein Start bestätigt wird.
+@pytest.mark.parametrize(("failure", "analysis_error"), [
+    ("missing", "Analysewarteschlange nicht verfügbar"),
+    ("stopped", "Analysewarteschlange nicht verfügbar"),
+    ("rejected", "Analyseauftrag bereits eingereiht"),
+])
 def test_queue_failure_preserves_upload_and_reports_no_analysis_attempt(
-    failure, mock_queue, monkeypatch
+    failure, analysis_error, mock_queue, monkeypatch
 ):
     if failure == "missing":
         monkeypatch.setattr(main.app.state, "analysis_queue", None)
@@ -87,13 +100,15 @@ def test_queue_failure_preserves_upload_and_reports_no_analysis_attempt(
     assert data["status"] == "uploaded"
     assert data["analysis_status"] == "not_queued"
     assert data["analysis_attempt_id"] is None
-    assert isinstance(data["analysis_error"], str)
-    assert data["analysis_error"]
+    assert data["analysis_error"] == analysis_error
     recording = get_recording(config.DB_PATH, data["id"])
     assert recording["status"] == "uploaded"
+    assert recording["current_analysis_attempt_id"] is None
+    assert recording["analysis_queued_at"] is None
     assert (config.UPLOAD_DIR / recording["file_path"]).read_bytes() == create_wav()
 
 
+# Prüft, dass ein abgelehnter Upload keinen Analyseauftrag auslöst.
 @pytest.mark.parametrize("failure", ["invalid", "too_large"])
 def test_rejected_upload_does_not_enqueue_analysis(failure, mock_queue, monkeypatch):
     if failure == "invalid":
@@ -111,6 +126,7 @@ def test_rejected_upload_does_not_enqueue_analysis(failure, mock_queue, monkeypa
     assert list(config.UPLOAD_DIR.glob("*.wav")) == []
 
 
+# Prüft, dass nach einem Datenbankfehler weder eine verwaiste WAV noch ein Auftrag zurückbleibt.
 def test_database_failure_removes_file_and_does_not_enqueue(mock_queue, monkeypatch):
     monkeypatch.setattr(recordings, "create_recording", Mock(side_effect=OSError("DB failed")))
 
@@ -121,6 +137,7 @@ def test_database_failure_removes_file_and_does_not_enqueue(mock_queue, monkeypa
     assert list(config.UPLOAD_DIR.glob("*.wav")) == []
 
 
+# Verfolgt den automatischen Analyseauftrag vom Upload bis zu den gespeicherten Treffern.
 def test_upload_automatically_processes_and_saves_results(monkeypatch, wait_for_analysis):
     expected_detections = [{
         "species_name": "Erithacus rubecula_European Robin",
@@ -130,6 +147,7 @@ def test_upload_automatically_processes_and_saves_results(monkeypatch, wait_for_
     }]
     analyzed_paths = []
 
+    # Merkt sich den analysierten Dateipfad und liefert die erwarteten Testtreffer.
     def analyze(self, audio_path):
         analyzed_paths.append(audio_path)
         return analysis_result(expected_detections)

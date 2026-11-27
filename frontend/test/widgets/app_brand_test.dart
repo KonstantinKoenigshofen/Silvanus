@@ -1,3 +1,6 @@
+// Prüft das Laden und Darstellen des Silvanus-Logos samt Ersatzanzeige bei
+// Assetfehlern.
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -16,12 +19,15 @@ final _png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAYAAAB/qH1jAAAAEklEQVR4nGP48OHDf2TMgC4AAAWEHnmKQfeCAAAAAElFTkSuQmCC',
 );
 
+/// Ersetzt das echte Logo-Asset durch Testdaten und erfasst Zugriffe darauf.
 class _LogoBundle extends CachingAssetBundle {
   final Uint8List? bytes;
   final requested = <String>[];
 
+  // Übernimmt die Bildbytes für das simulierte Asset-Bundle des Logo-Tests.
   _LogoBundle(this.bytes);
 
+  // Protokolliert die Bildanfrage und liefert die Testdaten für Logo oder Asset-Verzeichnis.
   @override
   Future<ByteData> load(String key) async {
     requested.add(key);
@@ -35,6 +41,7 @@ class _LogoBundle extends CachingAssetBundle {
   }
 }
 
+// Gibt der PNG-Dekodierung Zeit und aktualisiert anschließend die Logoanzeige im Test.
 Future<void> _finishLogo(WidgetTester tester, _LogoBundle bundle) async {
   // Die native PNG-Dekodierung darf ausserhalb der FakeAsync-Uhr fertig werden.
   await tester.runAsync(() async {
@@ -47,6 +54,7 @@ Future<void> _finishLogo(WidgetTester tester, _LogoBundle bundle) async {
   await tester.pumpAndSettle();
 }
 
+// Zeigt das App-Logo mit Theme und kontrolliertem Asset-Bundle im Widget-Test.
 Future<void> _mountBrand(WidgetTester tester, _LogoBundle bundle) async {
   await tester.pumpWidget(
     DefaultAssetBundle(
@@ -60,6 +68,7 @@ Future<void> _mountBrand(WidgetTester tester, _LogoBundle bundle) async {
   await _finishLogo(tester, bundle);
 }
 
+// Entfernt das Widget und leert den Bildcache vor dem nächsten Testfall.
 Future<void> _unmount(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox());
   await tester.pump();

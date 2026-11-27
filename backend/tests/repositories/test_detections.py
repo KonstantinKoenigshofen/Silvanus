@@ -1,10 +1,11 @@
+# Prüft das Speichern, Filtern und Ersetzen von Treffern in SQLite einschließlich
+# Rollbacks.
+
 
 import pytest
 import sqlite3
 
-from app.repositories.recording_repository import (
-    initialize_database,
-)
+from app.repositories.schema_migrations import migrate_database
 from app.repositories.detection_repository import (
     create_detection,
     create_detections,
@@ -12,12 +13,13 @@ from app.repositories.detection_repository import (
     replace_detections,
 )
 
-def test_initialize_database_creates_detections_table(tmp_path):
+# Prüft, dass beim Einrichten einer neuen Datenbank die Tabelle für Treffer entsteht.
+def test_migrate_database_creates_detections_table(tmp_path):
     # Arrange
     db_path = tmp_path / "silvanus-test.db"
 
     # Act
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     # Assert: Die Tabelle hat die benötigten Spalten
     with sqlite3.connect(db_path) as connection:
@@ -52,10 +54,11 @@ def test_initialize_database_creates_detections_table(tmp_path):
     ) in foreign_keys
 
 
+# Prüft, ob eine einzelne Erkennung mit ihren Angaben in SQLite gespeichert wird.
 def test_create_detection_saves_to_database(tmp_path):
     # Arrange
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     recording_id = "recording-123"
 
@@ -116,10 +119,11 @@ def test_create_detection_saves_to_database(tmp_path):
     )
 
 
+# Prüft, dass zu einer unbekannten Aufnahme kein Treffer gespeichert werden kann.
 def test_create_detection_rejects_unknown_recording(tmp_path):
     # Arrange: Leere Datenbank mit beiden Tabellen
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     # Act & Assert:
     # Die Aufnahme "unknown-recording" existiert nicht.
@@ -145,10 +149,11 @@ def test_create_detection_rejects_unknown_recording(tmp_path):
     assert count == 0
 
 
+# Liest die zuvor gespeicherten Treffer wieder aus und vergleicht ihre Felder.
 def test_list_detections_returns_saved_detections(tmp_path):
     # Arrange: Datenbank vorbereiten
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     recording_id = "recording-123"
 
@@ -199,6 +204,7 @@ def test_list_detections_returns_saved_detections(tmp_path):
 
 
 
+# Prüft Auswahl und Reihenfolge der Treffer sowie die leere Ergebnisliste.
 @pytest.mark.parametrize(
     "recording_id, expected",
     [
@@ -228,7 +234,7 @@ def test_list_detections_filters_sorts_and_handles_empty(
 ):
     # Arrange
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     # Drei Aufnahmen anlegen
     with sqlite3.connect(db_path) as connection:
@@ -304,10 +310,11 @@ def test_list_detections_filters_sorts_and_handles_empty(
 
 
 
+# Prüft das gemeinsame Speichern mehrerer Erkennungen einer Aufnahme.
 def test_create_detections_saves_multiple_results(tmp_path):
     # Arrange
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     recording_id = "recording-123"
 
@@ -369,7 +376,7 @@ def test_create_detections_saves_multiple_results(tmp_path):
 def test_create_detections_rolls_back_on_error(tmp_path):
     # Arrange
     db_path = tmp_path / "ecosense-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     recording_id = "recording-123"
 
@@ -425,10 +432,11 @@ def test_create_detections_rolls_back_on_error(tmp_path):
 
 
 
+# Prüft, dass beim gescheiterten Ersetzen die alte Trefferliste wiederhergestellt wird.
 def test_replace_detections_rolls_back_on_error(tmp_path):
     # Arrange
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     recording_id = "recording-123"
 

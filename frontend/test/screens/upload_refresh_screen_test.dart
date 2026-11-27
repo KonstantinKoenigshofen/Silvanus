@@ -1,3 +1,6 @@
+// Prüft, ob Liste und Scrollposition beim Nachladen nach einem Upload erhalten
+// bleiben.
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -19,6 +22,7 @@ const _uploadTimeout =
     'Zeitüberschreitung beim Upload. Die Aufnahme könnte '
     'bereits gespeichert sein. Prüfe die Aufnahmenliste, bevor du sie erneut hochlädst.';
 
+// Erzeugt eine fertig analysierte Aufnahme für die simulierte Bestandsliste.
 Map<String, dynamic> _row(String id) => {
   'id': id,
   'filename': '$id.wav',
@@ -26,6 +30,7 @@ Map<String, dynamic> _row(String id) => {
   'uploaded_at': '2026-10-26T08:09:00',
 };
 
+// Verpackt die vorgegebenen Daten als JSON-Antwort des simulierten HTTP-Servers.
 http.Response _json(Object value, [int status = 200]) => http.Response.bytes(
   utf8.encode(jsonEncode(value)),
   status,
@@ -36,17 +41,20 @@ http.Response _json(Object value, [int status = 200]) => http.Response.bytes(
 // Diese Tests prüfen den anschließenden Listenabruf, nicht das Analyse-Polling.
 http.Response _uploaded() => _json({'id': 'fresh', 'status': 'uploaded'}, 201);
 
+// Lässt Flutter anstehende Widget-Aktualisierungen und asynchrone Rückmeldungen verarbeiten.
 Future<void> _flush(WidgetTester tester) async {
   await tester.pump();
   await tester.pump();
   await tester.pump();
 }
 
+// Rückt die simulierte Uhr vor und verarbeitet die dadurch ausgelösten UI-Aktualisierungen.
 Future<void> _advance(WidgetTester tester, int seconds) async {
   await tester.pump(Duration(seconds: seconds));
   await _flush(tester);
 }
 
+// Löst den Upload über die sichtbare Schaltfläche aus und verarbeitet die erste UI-Reaktion.
 Future<void> _upload(WidgetTester tester) async {
   await tester.tap(
     find.widgetWithText(FloatingActionButton, 'Aufnahme hochladen'),
@@ -54,6 +62,7 @@ Future<void> _upload(WidgetTester tester) async {
   await _flush(tester);
 }
 
+// Baut die Aufnahmeansicht mit der simulierten API für den angegebenen Prüfabschnitt auf.
 Future<void> _withScreen(
   WidgetTester tester,
   http.Client client,

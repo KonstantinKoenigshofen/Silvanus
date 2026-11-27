@@ -1,3 +1,6 @@
+# Prüft, ob FastAPI die Analysewarteschlange beim Start aktiviert und beim Beenden
+# stoppt.
+
 
 from unittest.mock import Mock
 

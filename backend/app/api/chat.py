@@ -1,3 +1,5 @@
+# Definiert den HTTP-Vertrag für Chatfragen, Antworten und Fehler.
+
 from collections.abc import Callable
 from typing import Annotated, Any, Literal
 
@@ -19,11 +21,13 @@ router = APIRouter(tags=["Chat"])
 AgentServiceFactory = Callable[[], AgentService]
 
 
+# Validiert den Text einer einzelnen Chatfrage an die HTTP-API.
 class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(strict=True, min_length=1, max_length=4000)
 
+    # Weist Fragen zurück, die ausschließlich aus Leerzeichen bestehen.
     @field_validator("question")
     @classmethod
     def question_must_not_be_blank(cls, value: str) -> str:
@@ -32,6 +36,7 @@ class ChatRequest(BaseModel):
         return value
 
 
+# Legt fest, wie eine zitierte Datenquelle in der HTTP-Antwort aussieht.
 class ChatSource(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -40,6 +45,8 @@ class ChatSource(BaseModel):
     data: dict[str, Any]
 
 
+# Bündelt für den Client Antworttext, zitierte Quellen und einen optionalen
+# Vergleichshinweis.
 class ChatResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -48,25 +55,30 @@ class ChatResponse(BaseModel):
     comparison_note: str | None = None
 
 
+# Überträgt einen maschinenlesbaren Fehlercode und die Meldung für den Client.
 class ChatErrorDetail(BaseModel):
     code: str
     message: str
 
 
+# Beschreibt die äußere Struktur einer strukturierten Chat-Fehlerantwort.
 class ChatErrorResponse(BaseModel):
     detail: ChatErrorDetail
 
 
+# Liest die Funktion zum Erstellen des Agenten aus dem Zustand der laufenden App.
 async def get_agent_service_factory(request: Request) -> AgentServiceFactory | None:
     # Die Dependency liest nur die Factory. Erst die Route erzeugt den Dienst,
     # nachdem FastAPI den Request-Body vollständig validiert hat.
     return getattr(request.app.state, "agent_service_factory", None)
 
 
+# Verpackt Fehlercode und Meldung in die HTTP-Fehlerantwort des Chats.
 def _failure(status_code: int, code: str, message: str) -> HTTPException:
     return HTTPException(status_code=status_code, detail={"code": code, "message": message})
 
 
+# Beantwortet eine Chatfrage mit dem Agenten und übersetzt dessen Fehler in HTTP-Antworten.
 @router.post(
     "/chat",
     response_model=ChatResponse,

@@ -1,3 +1,6 @@
+# Prüft gespeicherte Aufträge an der HTTP-Grenze und ihre Wiederaufnahme beim
+# Backendstart.
+
 import io
 import sqlite3
 import wave
@@ -8,11 +11,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import config, main
-from app.repositories.recording_repository import create_recording, get_recording, initialize_database
+from app.repositories.recording_repository import create_recording, get_recording
 
 
+# Stellt den API-Tests eine kontrollierbare Queue für die Versuchsübergabe bereit.
 @pytest.fixture
-def queue(monkeypatch):
+def queue(prepared_database, monkeypatch):
     result = Mock()
     result.submit.return_value = True
     monkeypatch.setattr(main.app.state, "analysis_queue", result, raising=False)
@@ -20,6 +24,7 @@ def queue(monkeypatch):
     return result
 
 
+# Legt eine Testaufnahme mit vorgegebenem Ausgangsstatus an.
 def add_recording(recording_id, status="uploaded"):
     create_recording(config.DB_PATH, recording_id, recording_id + ".wav", Path(recording_id + ".wav"))
     with sqlite3.connect(config.DB_PATH) as connection:
@@ -28,14 +33,9 @@ def add_recording(recording_id, status="uploaded"):
 
 # So lässt sich ein Neustart nachstellen. Die alte RAM-Queue fehlt, ihre
 # wartenden Aufträge und deren ursprüngliche IDs stehen noch in SQLite.
+# Legt die gespeicherten Analyseaufträge für die anschließende Neustartprüfung an.
 def seed_persisted_jobs():
     # This database snapshot represents durable jobs left by an earlier process.
-    initialize_database(config.DB_PATH)
-    with sqlite3.connect(config.DB_PATH) as connection:
-        columns = {r[1] for r in connection.execute("PRAGMA table_info(recordings)")}
-        for column in ["current_analysis_attempt_id", "analysis_queued_at"]:
-            if column not in columns:
-                connection.execute(f"ALTER TABLE recordings ADD COLUMN {column} TEXT")
     for recording_id, attempt, timestamp in [
         ("later", "attempt-later", "2026-10-23T10:01:00+00:00"),
         ("earlier", "attempt-earlier", "2026-10-23T10:00:00+00:00"),
@@ -48,6 +48,7 @@ def seed_persisted_jobs():
             )
 
 
+# Prüft beim Upload, dass der Auftrag bereits vor der Meldung an die Queue gespeichert ist.
 def test_upload_saves_attempt_before_notifying_queue(queue):
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as audio:
@@ -56,6 +57,7 @@ def test_upload_saves_attempt_before_notifying_queue(queue):
         audio.setframerate(16000)
         audio.writeframes(b"\x00\x00" * 160)
 
+    # Liest während der Übergabe an die Testqueue den bereits gespeicherten Auftragsstand.
     def accept(recording_id, **kwargs):
         row = get_recording(config.DB_PATH, recording_id)
         assert row["status"] == "queued"
@@ -76,6 +78,7 @@ def test_upload_saves_attempt_before_notifying_queue(queue):
     )
 
 
+# Prüft, dass schon der Datenbankstatus eine zweite Anforderung für dieselbe Aufnahme sperrt.
 def test_second_request_is_rejected_without_relying_on_ram_queue(queue):
     add_recording("one")
     client = TestClient(main.app)
@@ -91,10 +94,12 @@ def test_second_request_is_rejected_without_relying_on_ram_queue(queue):
     assert single["current_analysis_attempt_id"] == first.json()["analysis_attempt_id"]
 
 
+# Prüft die Rückkehr zum Vorstatus, wenn die Queue den vorbereiteten Auftrag nicht annimmt.
 @pytest.mark.parametrize("previous", ["uploaded", "failed"])
 def test_failed_ram_submission_restores_previous_state(previous, queue):
     add_recording("one", previous)
 
+    # Kontrolliert den Zwischenstatus und simuliert eine nicht mehr verfügbare Queue.
     def stopped(recording_id, **kwargs):
         assert get_recording(config.DB_PATH, recording_id)["status"] == "queued"
         raise RuntimeError("Queue stopped")
@@ -110,6 +115,7 @@ def test_failed_ram_submission_restores_previous_state(previous, queue):
     assert row["analysis_queued_at"] is None
 
 
+# Prüft, wie der Neustart einen unterbrochenen älteren Versuch als fehlgeschlagen abschließt.
 def test_startup_marks_legacy_processing_as_failed(queue):
     add_recording("interrupted", "processing")
     add_recording("untouched", "uploaded")
@@ -122,6 +128,7 @@ def test_startup_marks_legacy_processing_as_failed(queue):
     queue.submit.assert_not_called()
 
 
+# Prüft Reihenfolge und ursprüngliche Kennungen der beim Start wieder eingereihten Aufträge.
 def test_startup_replays_persisted_jobs_with_same_ids_in_original_order(queue):
     seed_persisted_jobs()
     with TestClient(main.app):
@@ -134,6 +141,8 @@ def test_startup_replays_persisted_jobs_with_same_ids_in_original_order(queue):
     assert main.app.state.analysis_queue is None
 
 
+# Prüft, dass ein Fehler beim Wiedereinreihen den Start beendet und die Aufträge erhalten
+# bleiben.
 @pytest.mark.parametrize("failure", [False, RuntimeError("Queue unavailable")])
 def test_failed_replay_aborts_start_and_keeps_durable_jobs(failure, queue):
     seed_persisted_jobs()
@@ -155,6 +164,7 @@ def test_failed_replay_aborts_start_and_keeps_durable_jobs(failure, queue):
         pass
 
 
+# Prüft, dass eine zweite Instanz keine Aufträge des laufenden Backends übernehmen kann.
 def test_second_backend_instance_cannot_recover_jobs_of_live_instance(queue):
     with TestClient(main.app):
         with pytest.raises(RuntimeError):

@@ -1,5 +1,9 @@
+// Prüft, welche JSON-Felder das Dart-Modell für Treffer, Ergebnisstand und
+// Herkunft annimmt.
+
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -10,6 +14,7 @@ import 'package:frontend/models/recording.dart';
 import 'package:frontend/services/analysis_api.dart';
 import 'package:frontend/services/api_request.dart';
 
+// Erzeugt einen Beispieltreffer mit Art, Zeitfenster und Konfidenz.
 Map<String, dynamic> _detection() => {
   'species_name': 'Turdus merula_Eurasian Blackbird',
   'start_seconds': 0,
@@ -17,6 +22,7 @@ Map<String, dynamic> _detection() => {
   'confidence': 0.83,
 };
 
+// Erzeugt den JSON-Inhalt einer Ergebnisantwort mit wählbarem Zustand und Treffern.
 Map<String, dynamic> _results({
   String state = 'current',
   List<Object?>? detections,
@@ -28,15 +34,18 @@ Map<String, dynamic> _results({
   'detections': detections ?? [_detection()],
 };
 
+// Verpackt die vorgegebenen Daten als JSON-Antwort des simulierten HTTP-Servers.
 http.Response _json(Object? body, [int status = 200]) => http.Response.bytes(
   utf8.encode(jsonEncode(body)),
   status,
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
 
+// Verbindet den zu prüfenden API-Dienst mit dem simulierten HTTP-Client.
 AnalysisApi _api(http.Client client) =>
     AnalysisApi(client: client, baseUrl: Uri.parse('http://localhost:8000'));
 
+// Lässt Flutter anstehende Widget-Aktualisierungen und asynchrone Rückmeldungen verarbeiten.
 Future<void> _flush(WidgetTester tester) async {
   await tester.pump();
   await tester.pump();
@@ -46,6 +55,29 @@ Future<void> _flush(WidgetTester tester) async {
 // Die JSON-Beispiele variieren Ergebniszustand, Modellangaben und Treffer.
 // So wird geprüft, welche Angaben das Dart-Modell verlangt und welche fehlen dürfen.
 void main() {
+  late Map<String, dynamic> examples;
+  setUpAll(() {
+    final file = File('../fixtures/analysis_results.json');
+    examples = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+  });
+
+  test('gemeinsame API-Antwort mit Treffer und null Herkunft ist lesbar', () {
+    final results = AnalysisResults.fromJson(
+      examples['with_detection'] as Map<String, dynamic>,
+    );
+    expect(results.recordingId, 'recording-123');
+    expect(results.status, RecordingStatus.done);
+    expect(results.resultsState, AnalysisResultsState.current);
+    expect(results.lastSuccessfulAnalysisAt, DateTime.utc(2026, 10, 20, 12));
+    expect(results.provenance, isNull);
+
+    final detection = results.detections.single;
+    expect(detection.speciesName, 'Erithacus rubecula_European Robin');
+    expect(detection.startSeconds, 0.0);
+    expect(detection.endSeconds, 3.0);
+    expect(detection.confidence, 0.91);
+  });
+
   test(
     'Ergebnisherkunft wird fuer alle drei Werte unabhaengig von Treffern gelesen',
     () {
@@ -63,10 +95,15 @@ void main() {
   );
 
   test('erfolgreiche aktuelle Analyse ohne Treffer bleibt current', () {
-    final results = AnalysisResults.fromJson(_results(detections: []));
+    final results = AnalysisResults.fromJson(
+      examples['without_detections'] as Map<String, dynamic>,
+    );
     expect(results.resultsState, AnalysisResultsState.current);
     expect(results.detections, isEmpty);
     expect(results.status, RecordingStatus.done);
+    expect(results.provenance?.modelId, 'test/acoustic');
+    expect(results.provenance?.modelVersion, '1');
+    expect(results.provenance?.confidenceThreshold, 0.2);
   });
 
   test(
@@ -116,25 +153,24 @@ void main() {
     },
   );
 
-  test(
-    'endliche Zahlen erhalten keine erfundenen Bereichs- oder Reihenfolgegrenzen',
-    () {
-      final detection = AudioDetection.fromJson(
-        _detection()
-          ..['start_seconds'] = -2
-          ..['end_seconds'] = -5
-          ..['confidence'] = 1.5,
-      );
-      expect(detection.startSeconds, -2.0);
-      expect(detection.endSeconds, -5.0);
-      expect(detection.confidence, 1.5);
-    },
-  );
+  test('ungueltige Zeitintervalle und Konfidenzwerte werden abgelehnt', () {
+    for (final invalid in [
+      _detection()..['start_seconds'] = -1,
+      _detection()..['start_seconds'] = 3.5,
+      _detection()..['end_seconds'] = -1,
+      _detection()..['confidence'] = -0.1,
+      _detection()..['confidence'] = 1.1,
+    ]) {
+      expect(() => AudioDetection.fromJson(invalid), throwsFormatException);
+    }
+    final detection = AudioDetection.fromJson(_detection()..['confidence'] = 0);
+    expect(detection.confidence, 0.0);
+  });
 
   test('Artname ist als nichtleerer String erforderlich', () {
     final missing = _detection()..remove('species_name');
     expect(() => AudioDetection.fromJson(missing), throwsFormatException);
-    for (final invalid in <Object?>[null, '', ' \t\n ', 1, false, []]) {
+    for (final invalid in <Object?>[null, '', ' \t\n ', '\ufeff', 1, false, []]) {
       final json = _detection()..['species_name'] = invalid;
       expect(() => AudioDetection.fromJson(json), throwsFormatException);
     }

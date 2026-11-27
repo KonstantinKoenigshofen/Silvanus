@@ -1,3 +1,5 @@
+// Kapselt den HTTP-Aufruf für eine einzelne Chatfrage.
+
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -5,38 +7,49 @@ import 'package:http/http.dart' as http;
 import '../models/chat_response.dart';
 import 'api_request.dart';
 
+/// Meldet eine vom Backend abgewiesene Chatfrage mit HTTP-Status und optionalem
+/// Fehlercode.
 class ChatApiException implements Exception {
   final int statusCode;
   final String? code;
   final String message;
 
+  /// Übernimmt HTTP-Status, Fehlercode und Meldung einer abgewiesenen Chat-Anfrage.
   const ChatApiException({
     required this.statusCode,
     this.code,
     required this.message,
   });
 
+  /// Formatiert die Angaben zum HTTP-Fehler als Text.
   @override
   String toString() => 'ChatApiException($statusCode, $code): $message';
 }
 
+/// Meldet, dass die Verbindung zum Chat-Backend nicht hergestellt werden
+/// konnte.
 class ChatConnectionException implements Exception {
   final String message;
 
+  /// Hält den Hinweis fest, dass keine Verbindung zum Chat aufgebaut werden konnte.
   const ChatConnectionException([
     this.message =
         'Die Verbindung zum Backend konnte nicht hergestellt werden. Bitte prüfe, ob es läuft.',
   ]);
 
+  /// Formatiert den Verbindungsfehler einschließlich Meldung als Text.
   @override
   String toString() => 'ChatConnectionException: $message';
 }
 
+/// Sendet eine Frage an das Backend und liefert die geprüfte Antwort samt
+/// Quellen.
 class ChatApi {
   final http.Client client;
   final Uri baseUrl;
   final Duration requestTimeout;
 
+  /// Konfiguriert HTTP-Client, Backend-Adresse und Zeitlimit für Chatfragen.
   ChatApi({
     required this.client,
     required this.baseUrl,
@@ -51,6 +64,7 @@ class ChatApi {
     }
   }
 
+  /// Sendet eine einzelne Frage an das Backend und liest Antworttext und Quellen ein.
   Future<ChatResponse> ask(String question) async {
     if (question.trim().isEmpty || question.runes.length > 4000) {
       throw ArgumentError.value(
@@ -98,6 +112,7 @@ class ChatApi {
     }
   }
 
+  /// Übersetzt eine HTTP-Fehlerantwort des Chats in eine anzeigbare Ausnahme.
   ChatApiException _httpError(http.Response response) {
     try {
       final decoded = jsonDecode(utf8.decode(response.bodyBytes));
@@ -134,5 +149,6 @@ class ChatApi {
   }
 }
 
+/// Prüft Länge und Inhalt eines Textfeldes aus der Fehlerantwort.
 bool _validErrorText(Object? value, int maximum) =>
     value is String && value.trim().isNotEmpty && value.runes.length <= maximum;

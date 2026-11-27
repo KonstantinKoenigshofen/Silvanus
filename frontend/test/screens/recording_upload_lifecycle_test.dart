@@ -1,3 +1,6 @@
+// Prüft Uploadaktionen während einer offenen Dateiauswahl und nach dem
+// Schließen der Ansicht.
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -11,18 +14,21 @@ import 'package:frontend/services/recordings_api.dart';
 
 typedef _Selection = ({String filename, List<int> bytes});
 
+// Verpackt die vorgegebenen Daten als JSON-Antwort des simulierten HTTP-Servers.
 http.Response _json(Object? value, [int status = 200]) => http.Response.bytes(
   utf8.encode(jsonEncode(value)),
   status,
   headers: {'content-type': 'application/json'},
 );
 
+// Lässt Flutter anstehende Widget-Aktualisierungen und asynchrone Rückmeldungen verarbeiten.
 Future<void> _flush(WidgetTester tester) async {
   for (var frame = 0; frame < 5; frame++) {
     await tester.pump();
   }
 }
 
+// Lässt ausstehende Animationen und Bildschirmaktualisierungen bis zum Stillstand laufen.
 Future<void> _settle(WidgetTester tester) async {
   await tester.pumpAndSettle(
     const Duration(milliseconds: 10),
@@ -31,6 +37,7 @@ Future<void> _settle(WidgetTester tester) async {
   );
 }
 
+// Liest den Uploadknopf aus dem Widget-Baum, um seinen aktuellen Callback zu prüfen.
 FloatingActionButton _uploadButton(WidgetTester tester) =>
     tester.widget<FloatingActionButton>(find.byType(FloatingActionButton));
 

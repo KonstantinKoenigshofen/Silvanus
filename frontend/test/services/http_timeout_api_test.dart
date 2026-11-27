@@ -1,3 +1,6 @@
+// Prüft Zeitlimits bis zum vollständigen Lesen von HTTP-Antworten und die
+// Wiederverwendung des Clients.
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -9,11 +12,14 @@ import 'package:frontend/services/analysis_api.dart';
 import 'package:frontend/services/recordings_api.dart';
 
 // Die Widget-Testuhr lässt Sekunden verstreichen, ohne real zu warten.
+/// Erfasst den Abschluss eines Future samt Wert oder Fehler für
+/// Zeitlimitprüfungen.
 class _Outcome<T> {
   bool completed = false;
   T? value;
   Object? error;
 
+  // Beobachtet den Future und merkt sich Abschluss, Wert oder Fehler für die Zeitlimitprüfung.
   _Outcome(Future<T> future) {
     unawaited(
       future.then<void>(
@@ -30,11 +36,15 @@ class _Outcome<T> {
   }
 }
 
+/// Macht für Zeitlimitprüfungen sichtbar, ob der gemeinsame HTTP-Client
+/// geschlossen wird.
 class _TrackingClient extends MockClient {
   bool isClosed = false;
 
+  // Leitet Anfragen an den vorgegebenen Testhandler weiter und macht den Client beobachtbar.
   _TrackingClient(super.handler);
 
+  // Vermerkt, dass der gemeinsame Client geschlossen wurde, und gibt ihn frei.
   @override
   void close() {
     isClosed = true;

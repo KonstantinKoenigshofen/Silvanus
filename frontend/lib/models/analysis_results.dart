@@ -1,19 +1,25 @@
+// Liest Treffer, Ergebnisstand und Herkunft aus der Backend-Antwort.
+
 import 'recording.dart';
 
 /// Herkunft des erfolgreichen Ergebnisstands, unabhängig von der Trefferzahl.
 enum AnalysisResultsState { none, current, previous }
 
+/// Enthält die im Ergebnisdialog verwendete Modellkennung, Version und
+/// Konfidenzschwelle.
 class AnalysisProvenance {
   final String modelId;
   final String modelVersion;
   final double? confidenceThreshold;
 
+  /// Hält Modell, Version und optionale Konfidenzschwelle eines Ergebnisstands zusammen.
   const AnalysisProvenance._(
     this.modelId,
     this.modelVersion,
     this.confidenceThreshold,
   );
 
+  /// Liest die für den Ergebnisdialog relevanten Modellangaben aus der Backend-Antwort.
   factory AnalysisProvenance.fromJson(Map<String, dynamic> json) {
     final modelId = json['model_id'];
     final modelVersion = json['model_version'];
@@ -36,12 +42,14 @@ class AnalysisProvenance {
   }
 }
 
+/// BirdNET-Treffer mit Artname, Zeitintervall und Konfidenz.
 class AudioDetection {
   final String speciesName;
   final double startSeconds;
   final double endSeconds;
   final double confidence;
 
+  /// Verbindet Artname, Zeitfenster und Konfidenz zu einem einzelnen Modelltreffer.
   const AudioDetection._({
     required this.speciesName,
     required this.startSeconds,
@@ -49,16 +57,26 @@ class AudioDetection {
     required this.confidence,
   });
 
+  /// Liest einen einzelnen Treffer samt Zeitgrenzen aus der JSON-Liste des Backends.
   factory AudioDetection.fromJson(Map<String, dynamic> json) {
     final speciesName = json['species_name'];
     if (speciesName is! String || speciesName.trim().isEmpty) {
       throw const FormatException('Der Artname fehlt oder ist kein Text.');
     }
+    final startSeconds = _finiteNumber(json, 'start_seconds');
+    final endSeconds = _finiteNumber(json, 'end_seconds');
+    final confidence = _finiteNumber(json, 'confidence');
+    if (startSeconds < 0 || endSeconds <= startSeconds) {
+      throw const FormatException('Ungültiges Zeitintervall für den Treffer.');
+    }
+    if (confidence < 0 || confidence > 1) {
+      throw const FormatException('Die Konfidenz muss zwischen 0 und 1 liegen.');
+    }
     return AudioDetection._(
       speciesName: speciesName,
-      startSeconds: _finiteNumber(json, 'start_seconds'),
-      endSeconds: _finiteNumber(json, 'end_seconds'),
-      confidence: _finiteNumber(json, 'confidence'),
+      startSeconds: startSeconds,
+      endSeconds: endSeconds,
+      confidence: confidence,
     );
   }
 }
@@ -73,6 +91,7 @@ class AnalysisResults {
   final AnalysisProvenance? provenance;
   final List<AudioDetection> detections;
 
+  /// Bündelt Status, Herkunft und Treffer einer Analyse für die Anzeige.
   const AnalysisResults._({
     required this.recordingId,
     required this.status,
@@ -83,6 +102,7 @@ class AnalysisResults {
     required this.detections,
   });
 
+  /// Prüft die Antwort des Trefferendpunkts und baut daraus den Ergebnisstand für den Dialog.
   factory AnalysisResults.fromJson(Map<String, dynamic> json) {
     // Eine leere Trefferliste kann auch das Ergebnis einer erfolgreichen Analyse
     // sein. results_state sagt der Oberfläche, welcher Fall tatsächlich vorliegt.
@@ -135,6 +155,7 @@ class AnalysisResults {
   }
 }
 
+/// Liest einen numerischen Feldwert und weist unendliche oder ungültige Werte zurück.
 double _finiteNumber(Map<String, dynamic> json, String field) {
   final value = json[field];
   if (value is! num || !value.toDouble().isFinite) {
@@ -143,6 +164,7 @@ double _finiteNumber(Map<String, dynamic> json, String field) {
   return value.toDouble();
 }
 
+/// Liest ein optionales Textfeld und meldet unerwartete Datentypen.
 String? _optionalString(Map<String, dynamic> json, String field) {
   final value = json[field];
   if (value == null) return null;

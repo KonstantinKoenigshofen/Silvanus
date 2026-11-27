@@ -1,3 +1,6 @@
+// Prüft Dateiauswahl, Uploadsperre und Verarbeitung der Upload- und
+// Analysebestätigung.
+
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +19,7 @@ const _notQueuedMessage =
 const _tooLargeMessage = 'Die Datei ist zu groß (maximal 50 MiB).';
 const _genericMessage = 'Upload fehlgeschlagen.';
 
+// Erstellt eine Uploadbestätigung mit wählbarem Analysezustand und Versuchskennung.
 RecordingUploadResult _uploaded({
   String analysisStatus = 'queued',
   String? attempt = 'attempt-wald',
@@ -26,19 +30,25 @@ RecordingUploadResult _uploaded({
   'analysis_attempt_id': attempt,
 });
 
+// Erstellt eine hochgeladene Aufnahme als Beispiel für den nachzuladenden Bestand.
 Recording _recording(String id) =>
     Recording.fromJson({'id': id, 'filename': '$id.wav', 'status': 'uploaded'});
 
+/// Erkennt unerwartete Netzwerkaufrufe und beobachtet, wann der Testclient
+/// geschlossen wird.
 class _Client extends http.BaseClient {
   int sends = 0;
   int closes = 0;
 
+  // Meldet einen unerwarteten HTTP-Aufruf, damit der Test keine echte Netzwerkverbindung
+  // verwendet.
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) {
     sends++;
     return Future.error(StateError('Unerwarteter HTTP-Aufruf'));
   }
 
+  // Zählt das Schließen des Clients, damit der Test seine Lebensdauer überprüfen kann.
   @override
   void close() {
     closes++;
@@ -46,20 +56,26 @@ class _Client extends http.BaseClient {
   }
 }
 
+/// Hält Dateiname, Bytes und ausstehende Bestätigung eines Uploadaufrufs fest.
 class _UploadCall {
   final String filename;
   final List<int> bytes;
   final response = Completer<RecordingUploadResult>();
 
+  // Merkt sich die übergebene Datei für die spätere Bestätigung des simulierten Uploads.
   _UploadCall({required this.filename, required this.bytes});
 }
 
+/// Lässt den Test entscheiden, wann Listenabruf und Upload abgeschlossen
+/// werden.
 class _Api extends RecordingsApi {
   final gets = <Completer<List<Recording>>>[];
   final uploads = <_UploadCall>[];
 
+  // Bindet die simulierten Uploads und Listenabrufe an den Testclient.
   _Api(_Client client) : super(client: client);
 
+  // Erfasst den Listenabruf und lässt den Test dessen Ergebnis oder Fehler liefern.
   @override
   Future<List<Recording>> getRecordings() {
     final response = Completer<List<Recording>>();
@@ -67,6 +83,7 @@ class _Api extends RecordingsApi {
     return response.future;
   }
 
+  // Zeichnet den Upload auf und überlässt die ausstehende Bestätigung dem Test.
   @override
   Future<RecordingUploadResult> uploadRecording({
     required String filename,
@@ -78,23 +95,28 @@ class _Api extends RecordingsApi {
   }
 }
 
+/// Verbindet den Controller mit der Test-API und spielt bestätigte Uploads
+/// durch.
 class _Harness {
   final client = _Client();
   late final api = _Api(client);
   late final controller = RecordingsController(api: api);
   bool _disposed = false;
 
+  // Gibt den Controller genau einmal frei, auch wenn der Test ihn bereits geschlossen hat.
   void disposeController() {
     if (_disposed) return;
     _disposed = true;
     controller.dispose();
   }
 
+  // Räumt den Testcontroller auf und schließt den dazugehörigen HTTP-Client.
   void close() {
     disposeController();
     client.close();
   }
 
+  // Spielt eine Dateiauswahl und einen erfolgreichen Upload über den Controller durch.
   Future<RecordingUploadOutcome?> uploadSuccessfully({
     String analysisStatus = 'queued',
     String? attempt = 'attempt-wald',
@@ -108,6 +130,7 @@ class _Harness {
   }
 }
 
+// Vergleicht die Fehlerrückmeldung des Controllers und den erwarteten Bedarf zum Nachladen.
 void _expectFailure(
   RecordingUploadOutcome? outcome, {
   required String message,
@@ -199,6 +222,7 @@ void main() {
     () async {
       final selection = Completer<AudioFileSelection?>();
       var pickerCalls = 0;
+      // Lässt das Ergebnis der Dateiauswahl offen und zählt, wie oft der Picker gestartet wird.
       Future<AudioFileSelection?> pick() {
         pickerCalls++;
         return selection.future;
@@ -217,6 +241,7 @@ void main() {
 
   test('Doppelaufruf waehrend POST sendet keine zweite Datei', () async {
     var pickerCalls = 0;
+    // Liefert die simulierte Dateiauswahl und zählt Aufrufe während des offenen Uploads.
     Future<AudioFileSelection?> pick() async {
       pickerCalls++;
       return _selection;

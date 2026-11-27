@@ -5,6 +5,7 @@ import os
 import signal
 
 
+# Fasst den Inferenzprozess und seine Kindprozesse in einem Windows-Jobobjekt zusammen.
 class WindowsJob:
     """Closing the non-inheritable job handle kills all assigned descendants.
 
@@ -12,6 +13,7 @@ class WindowsJob:
     The worker must not receive work until assignment has succeeded.
     """
 
+    # Ordnet den gestarteten Prozess einem Windows-Job zu, der auch seine Kindprozesse erfasst.
     def __init__(self, process):
         # Über ctypes übergibt Python diese Strukturen an Windows. Das Job-Objekt fasst
         # den BirdNET-Prozess und seine Kindprozesse für einen gemeinsamen Abbruch zusammen.
@@ -28,6 +30,7 @@ class WindowsJob:
                 ("SchedulingClass", wintypes.DWORD),
             ]
 
+        # Windows-Struktur für erweiterte Job-Limits, einschließlich des Abbruchflags.
         class ExtendedLimits(ctypes.Structure):
             _fields_ = [
                 ("BasicLimitInformation", BasicLimits),
@@ -66,6 +69,7 @@ class WindowsJob:
             self.close()
             raise
 
+    # Schließt das Windows-Job-Handle und beendet damit die zugeordneten Prozesse.
     def close(self):
         if self._handle is not None:
             if not self._api.CloseHandle(self._handle):
@@ -73,6 +77,7 @@ class WindowsJob:
             self._handle = None
 
 
+# Beendet den Analyseprozess samt Nachkommen und wartet auf sein Ende.
 def terminate_process_tree(process, job: WindowsJob | None) -> None:
     # Windows beendet die zugeordnete Prozessgruppe beim Schließen des Job-Handles.
     # Auf POSIX-Systemen kann die von _serve angelegte Prozessgruppe ein Signal empfangen.

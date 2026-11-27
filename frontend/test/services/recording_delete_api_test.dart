@@ -1,3 +1,5 @@
+// Prüft, wie der Client HTTP-Antworten auf eine Löschanfrage behandelt.
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -7,6 +9,7 @@ import 'package:http/testing.dart';
 
 import 'package:frontend/services/recordings_api.dart';
 
+// Verpackt die vorgegebenen Daten als JSON-Antwort des simulierten HTTP-Servers.
 http.Response _json(Object? body, int status) => http.Response.bytes(
   utf8.encode(jsonEncode(body)),
   status,
@@ -17,6 +20,7 @@ http.Response _json(Object? body, int status) => http.Response.bytes(
 Future<void> _delete(RecordingsApi api) =>
     Future<void>.sync(() => (api as dynamic).deleteRecording('recording'));
 
+// Vergleicht Typ, HTTP-Status und gegebenenfalls Meldung eines Löschfehlers.
 bool _isDeleteError(Object? error, int status, {String? message}) {
   try {
     final dynamic value = error;
@@ -29,6 +33,7 @@ bool _isDeleteError(Object? error, int status, {String? message}) {
   }
 }
 
+// Führt die Löschprüfung mit einem HTTP-Client aus, der die vorgegebene Antwort liefert.
 Future<void> _withResponse(
   http.Response response,
   Future<void> Function(RecordingsApi api) check,

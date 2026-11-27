@@ -1,3 +1,6 @@
+// Definiert Aufnahmen, Uploadbestätigungen und ihre Statuswerte aus dem
+// Backend.
+
 /// Der vom Backend gemeldete Zustand einer Aufnahme.
 enum RecordingStatus {
   uploaded,
@@ -7,6 +10,7 @@ enum RecordingStatus {
   failed,
   unknown;
 
+  /// Übersetzt den Statuswert des Backends in einen bekannten oder unbekannten Aufnahmestatus.
   static RecordingStatus fromValue(String? value) => switch (value) {
     'uploaded' => RecordingStatus.uploaded,
     'queued' => RecordingStatus.queued,
@@ -23,6 +27,7 @@ enum UploadAnalysisStatus {
   notQueued,
   unknown;
 
+  /// Liest aus der Uploadbestätigung, ob das Backend einen Analyseauftrag eingereiht hat.
   static UploadAnalysisStatus fromValue(String? value) => switch (value) {
     'queued' => UploadAnalysisStatus.queued,
     'not_queued' => UploadAnalysisStatus.notQueued,
@@ -46,6 +51,7 @@ class Recording {
   final String? currentAnalysisAttemptId;
   final String? lastCompletedAnalysisAttemptId;
 
+  /// Bündelt die gelesenen Metadaten und Analysekennungen einer gespeicherten Aufnahme.
   const Recording._({
     required this.id,
     required this.filename,
@@ -83,9 +89,11 @@ class Recording {
     );
   }
 
+  /// Meldet, ob die Analyse in der Warteschlange steht oder gerade läuft.
   bool get isAnalysisPending =>
       status == RecordingStatus.queued || status == RecordingStatus.processing;
 
+  /// Meldet, ob der Versuch erfolgreich oder mit einem Fehler beendet wurde.
   bool get isAnalysisFinished =>
       status == RecordingStatus.done || status == RecordingStatus.failed;
 }
@@ -101,6 +109,7 @@ class RecordingUploadResult {
   final String? analysisAttemptId;
   final String? analysisError;
 
+  /// Bündelt Aufnahme-ID und Rückmeldung zum automatischen Analysestart nach einem Upload.
   const RecordingUploadResult._({
     required this.id,
     required this.status,
@@ -111,6 +120,7 @@ class RecordingUploadResult {
     required this.analysisError,
   });
 
+  /// Liest die Uploadbestätigung einschließlich optionaler Angaben zum Analyseauftrag.
   factory RecordingUploadResult.fromJson(Map<String, dynamic> json) {
     final rawStatus = _optionalString(json, 'status');
     final rawAnalysisStatus = _optionalString(json, 'analysis_status');
@@ -126,6 +136,7 @@ class RecordingUploadResult {
   }
 }
 
+/// Liest die erforderliche und nicht leere Aufnahme-ID aus einer Backend-Antwort.
 String _recordingId(Map<String, dynamic> json) {
   final id = _optionalString(json, 'id');
   if (id == null || id.trim().isEmpty) {
@@ -134,6 +145,7 @@ String _recordingId(Map<String, dynamic> json) {
   return id;
 }
 
+/// Liest ein optionales Textfeld aus den Aufnahmedaten.
 String? _optionalString(Map<String, dynamic> json, String field) {
   final value = json[field];
   if (value == null) return null;
@@ -143,6 +155,7 @@ String? _optionalString(Map<String, dynamic> json, String field) {
   return value;
 }
 
+/// Liest ein optionales Datumsfeld und meldet nicht lesbare Zeitangaben.
 DateTime? _optionalDateTime(Map<String, dynamic> json, String field) {
   final value = _optionalString(json, field);
   if (value == null) return null;

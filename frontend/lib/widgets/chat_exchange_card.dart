@@ -1,14 +1,20 @@
+// Stellt eine Chatfrage mit Warteanzeige, Antwort und Quellen oder
+// Fehlermeldung dar.
+
 import 'package:flutter/material.dart';
 
 import '../models/chat_exchange.dart';
 import '../theme/silvanus_theme.dart';
 import 'chat_sources.dart';
 
+/// Rendert die passende Darstellung für den aktuellen Zustand einer Chatfrage.
 class ChatExchangeCard extends StatelessWidget {
   final ChatExchange exchange;
 
+  /// Ordnet der Karte genau einen Eintrag aus dem lokalen Chatverlauf zu.
   const ChatExchangeCard({super.key, required this.exchange});
 
+  /// Zeigt die Frage mit Wartezustand, Antwort oder Fehler und den zugehörigen Quellen.
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;

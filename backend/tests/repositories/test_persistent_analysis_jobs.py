@@ -1,3 +1,6 @@
+# Prüft Statuswechsel, Versuchskennungen und Wiederaufnahme gespeicherter
+# Analyseaufträge.
+
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -16,12 +19,14 @@ from app.repositories.analysis_job_repository import (
 from app.repositories.recording_repository import (
     create_recording,
     get_recording,
-    initialize_database,
     list_recordings,
 )
+from app.repositories.schema_migrations import migrate_database
 
 
+# Legt eine Aufnahme im für den jeweiligen Auftrag benötigten Ausgangszustand an.
 def make_recording(db_path, recording_id="recording-1", status="uploaded"):
+    migrate_database(db_path)
     create_recording(db_path, recording_id, "birds.wav", db_path.parent / "birds.wav")
     with closing(sqlite3.connect(db_path)) as connection:
         with connection:
@@ -31,6 +36,7 @@ def make_recording(db_path, recording_id="recording-1", status="uploaded"):
             )
 
 
+# Prüft, dass der Versuch schon vor der Übernahme durch den Worker in SQLite steht.
 @pytest.mark.parametrize(
     "previous_status,reanalyze",
     [("uploaded", False), ("failed", True)],
@@ -53,6 +59,7 @@ def test_request_persists_attempt_before_worker_starts(tmp_path, previous_status
     assert list_recordings(db_path)[0]["current_analysis_attempt_id"] == "attempt-new"
 
 
+# Prüft, dass ein unzulässiger Start die vorhandenen Analysedaten bewahrt.
 @pytest.mark.parametrize(
     "previous_status,reanalyze",
     [("done", False), ("done", True), ("failed", False), ("uploaded", True),
@@ -70,11 +77,13 @@ def test_request_rejects_disallowed_status_without_changing_metadata(tmp_path, p
     assert request_recording_analysis(db_path, "missing", "attempt-new") is None
 
 
+# Prüft, dass zwei gleichzeitige Anforderungen nur einen Versuch erfolgreich einreihen.
 def test_concurrent_requests_accept_exactly_one_attempt(tmp_path):
     db_path = tmp_path / "jobs.db"
     make_recording(db_path)
     ready = Barrier(2)
 
+    # Fordert im konkurrierenden Test einen Analyseversuch für dieselbe Aufnahme an.
     def request(attempt_id):
         ready.wait(timeout=5)
         return attempt_id, request_recording_analysis(db_path, "recording-1", attempt_id)
@@ -87,6 +96,7 @@ def test_concurrent_requests_accept_exactly_one_attempt(tmp_path):
     assert get_recording(db_path, "recording-1")["current_analysis_attempt_id"] == accepted[0]
 
 
+# Prüft die Rücknahme eines wartenden Auftrags anhand seiner eigenen Versuchs-ID.
 @pytest.mark.parametrize(
     "previous_status,reanalyze",
     [("uploaded", False), ("failed", True)],
@@ -103,6 +113,7 @@ def test_cancellation_restores_only_the_same_queued_attempt(tmp_path, previous_s
     assert get_recording(db_path, "recording-1") == before
 
 
+# Prüft, dass die Rücknahme nach der Übernahme durch den Worker abgewiesen wird.
 def test_cancellation_cannot_revert_a_claimed_attempt(tmp_path):
     db_path = tmp_path / "jobs.db"
     make_recording(db_path)
@@ -114,6 +125,7 @@ def test_cancellation_cannot_revert_a_claimed_attempt(tmp_path):
     assert get_recording(db_path, "recording-1") == before
 
 
+# Prüft, dass nur gültige frühere Aufnahmestatus wiederhergestellt werden dürfen.
 @pytest.mark.parametrize("previous_status", ["queued", "processing", "invalid"])
 def test_cancellation_rejects_invalid_previous_status(tmp_path, previous_status):
     db_path = tmp_path / "jobs.db"
@@ -125,6 +137,7 @@ def test_cancellation_rejects_invalid_previous_status(tmp_path, previous_status)
     assert get_recording(db_path, "recording-1")["status"] == "queued"
 
 
+# Prüft die Abweisung alter Versuchskennungen bei Übernahme und Fehlermeldung.
 def test_claim_and_failure_reject_stale_attempt_ids(tmp_path):
     db_path = tmp_path / "jobs.db"
     make_recording(db_path)
@@ -146,6 +159,8 @@ def test_claim_and_failure_reject_stale_attempt_ids(tmp_path):
     assert failed["analysis_queued_at"] is None
 
 
+# Prüft, welche unterbrochenen Versuche beim Neustart scheitern und welche in Reihenfolge
+# zurückkehren.
 def test_restart_recovers_interrupted_jobs_and_replays_durable_queue_in_order(tmp_path):
     db_path = tmp_path / "jobs.db"
     for recording_id, status in [
@@ -202,6 +217,7 @@ def test_restart_recovers_interrupted_jobs_and_replays_durable_queue_in_order(tm
     assert get_recording(db_path, "interrupted") == interrupted
 
 
+# Prüft die Erweiterung alter Tabellen um Auftragsfelder bei Erhalt ihrer Ergebnisse.
 def test_existing_database_gets_nullable_job_columns_without_changing_results(tmp_path):
     db_path = tmp_path / "legacy.db"
     with closing(sqlite3.connect(db_path)) as connection:
@@ -213,8 +229,8 @@ def test_existing_database_gets_nullable_job_columns_without_changing_results(tm
                 "INSERT INTO recordings VALUES ('old', 'birds.wav', 'birds.wav', 'done', '2026-10-20')"
             )
 
-    initialize_database(db_path)
-    initialize_database(db_path)
+    migrate_database(db_path)
+    migrate_database(db_path)
 
     recording = get_recording(db_path, "old")
     assert recording["status"] == "done"

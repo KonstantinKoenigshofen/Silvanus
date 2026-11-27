@@ -1,3 +1,6 @@
+// Stellt eine Aufnahme mit Status und verfügbaren Aktionen in der Datenansicht
+// dar.
+
 import 'package:flutter/material.dart';
 
 import '../models/recording.dart';
@@ -15,6 +18,7 @@ class RecordingListItem extends StatelessWidget {
   final VoidCallback? onReanalyze;
   final VoidCallback? onShowResults;
 
+  /// Übernimmt Daten, laufende Aktionen und Bedienfunktionen für eine einzelne Aufnahmezeile.
   const RecordingListItem({
     super.key,
     required this.recording,
@@ -28,15 +32,18 @@ class RecordingListItem extends StatelessWidget {
     this.onShowResults,
   });
 
+  /// Formatiert den Uploadzeitpunkt der Aufnahme für die Anzeige.
   String get _uploadedAtText {
     final date = recording.uploadedAt?.toLocal();
     if (date == null) return 'Zeitpunkt unbekannt';
+    // Füllt einstellige Zeit- und Datumsbestandteile für die Anzeige zweistellig auf.
     String twoDigits(int value) => value.toString().padLeft(2, '0');
     return '${twoDigits(date.day)}.${twoDigits(date.month)}.'
         '${date.year.toString().padLeft(4, '0')} · '
         '${twoDigits(date.hour)}:${twoDigits(date.minute)}';
   }
 
+  /// Wählt Beschriftung, Symbol und Farbrolle für den sichtbaren Aufnahmestatus.
   ({String label, IconData icon, _StatusTone tone}) get _status {
     if (isStartingAnalysis) {
       return (
@@ -91,6 +98,7 @@ class RecordingListItem extends StatelessWidget {
     };
   }
 
+  /// Zeigt den Dateinamen und passt seine Darstellung an die verfügbare Zeilenbreite an.
   Widget _buildFilename(BuildContext context, {required bool columns}) {
     final colors = Theme.of(context).colorScheme;
     final filename = recording.filename ?? 'Unbekannt';
@@ -130,6 +138,7 @@ class RecordingListItem extends StatelessWidget {
     );
   }
 
+  /// Zeichnet die Dateityp-Angabe für die Aufnahme.
   Widget _buildType(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Align(
@@ -158,6 +167,7 @@ class RecordingListItem extends StatelessWidget {
     );
   }
 
+  /// Zeigt die zum Aufnahmestatus passende Beschriftung und Markierung.
   Widget _buildStatus(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final status = _status;
@@ -216,6 +226,7 @@ class RecordingListItem extends StatelessWidget {
     return badge;
   }
 
+  /// Zeichnet den formatierten Uploadzeitpunkt in der Aufnahmezeile.
   Widget _buildUploadTime(BuildContext context) => Text(
     _uploadedAtText,
     softWrap: true,
@@ -225,6 +236,7 @@ class RecordingListItem extends StatelessWidget {
     ),
   );
 
+  /// Wählt die für diese Aufnahme zulässigen Buttons und verbindet sie mit den Bedienaktionen.
   List<Widget> _buildActions(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final status = recording.status;
@@ -281,6 +293,7 @@ class RecordingListItem extends StatelessWidget {
     ];
   }
 
+  /// Ordnet die Metadaten und Aktionen als Tabellenzeile oder kompakte Darstellung an.
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -335,4 +348,5 @@ class RecordingListItem extends StatelessWidget {
   }
 }
 
+/// Ordnet Aufnahmestatus einer visuellen Kategorie für die Statusanzeige zu.
 enum _StatusTone { active, complete, failed, neutral }

@@ -1,3 +1,5 @@
+# Speichert fertige Analysen und liest Treffer samt Metadaten als konsistenten Stand.
+
 
 import json
 import sqlite3

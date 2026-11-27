@@ -1,7 +1,21 @@
+# Liest BirdNET-Ergebnisse aus CSV, prüft die Werte und wandelt Zeitangaben in Sekunden
+# um.
+
 
 import csv
 import math
 from pathlib import Path
+
+from pydantic import TypeAdapter, ValidationError
+
+from app.analysis_result import AudioDetection
+
+
+_detection_adapter = TypeAdapter(AudioDetection)
+
+
+class BirdNETCsvError(ValueError):
+    """Ein BirdNET-Export enthält ungültige Daten."""
 
 
 def time_to_seconds(time_string: str) -> float:
@@ -25,7 +39,7 @@ def time_to_seconds(time_string: str) -> float:
 
         return hours * 3600 + minutes * 60 + seconds
 
-    except (ValueError, TypeError, AttributeError) as exc:
+    except (ValueError, TypeError, AttributeError, OverflowError) as exc:
         raise ValueError(
             f"Ungültiger Zeitwert: {time_string}"
         ) from exc
@@ -33,7 +47,7 @@ def time_to_seconds(time_string: str) -> float:
 
 # Eine CSV-Zeile entspricht einem Modelltreffer. Die Sekunden seit Dateibeginn
 # werden später in SQLite gespeichert und im Ergebnisdialog angezeigt.
-def parse_birdnet_csv(csv_path: Path) -> list[dict]:
+def parse_birdnet_csv(csv_path: Path) -> list[AudioDetection]:
     """Liest und validiert BirdNET-Ergebnisse."""
 
     detections = []
@@ -53,64 +67,32 @@ def parse_birdnet_csv(csv_path: Path) -> list[dict]:
 
         reader = csv.DictReader(file)
 
-        # 1. Pflichtspalten überprüfen
         existing_columns = set(reader.fieldnames or [])
-
         missing_columns = required_columns - existing_columns
-
         if missing_columns:
-            raise ValueError(
+            raise BirdNETCsvError(
                 "Fehlende Pflichtspalten: "
                 + ", ".join(sorted(missing_columns))
             )
 
-        # 2. Erkennungen verarbeiten
-        for line_number, row in enumerate(reader, start=2):
-
+        for row in reader:
             try:
-                species_name = row["species_name"]
-
-                start_seconds = time_to_seconds(
-                    row["start_time"]
-                )
-
-                end_seconds = time_to_seconds(
-                    row["end_time"]
-                )
-
-                confidence = float(row["confidence"])
-
-                # 3. Confidence validieren
-                if (
-                    not math.isfinite(confidence)
-                    or not 0 <= confidence <= 1
-                ):
-                    raise ValueError(
-                        f"Ungültiger Confidence-Wert: {confidence}"
-                    )
-
-            except (
-                ValueError,
-                TypeError,
-                AttributeError,
-                KeyError,
-            ) as exc:
-                raise ValueError(
-                    f"Ungültige Daten in Zeile {line_number}: {exc}"
+                detection = _detection_adapter.validate_python({
+                    "species_name": row["species_name"],
+                    "start_seconds": time_to_seconds(row["start_time"]),
+                    "end_seconds": time_to_seconds(row["end_time"]),
+                    "confidence": float(row["confidence"]),
+                })
+            except (TypeError, ValueError) as exc:
+                if isinstance(exc, ValidationError):
+                    error = exc.errors(include_input=False, include_url=False)[0]
+                    field = ".".join(map(str, error["loc"]))
+                    detail = f"{field}: {error['msg']}" if field else error["msg"]
+                else:
+                    detail = str(exc)
+                raise BirdNETCsvError(
+                    f"Ungültige Daten in Zeile {reader.line_num}: {detail}"
                 ) from exc
-
-            # 4. Zeitintervall überprüfen
-            if end_seconds <= start_seconds:
-                raise ValueError(
-                    f"Ungültiges Zeitintervall in Zeile {line_number}"
-                )
-
-            # 5. Gültige Erkennung übernehmen
-            detections.append({
-                "species_name": species_name,
-                "start_seconds": start_seconds,
-                "end_seconds": end_seconds,
-                "confidence": confidence,
-            })
+            detections.append(detection)
 
     return detections

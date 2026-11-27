@@ -1,3 +1,5 @@
+# Prüft Zeitgrenzen und Abbruch des laufenden Auftrags beim Herunterfahren.
+
 from threading import Event
 
 import pytest
@@ -13,6 +15,8 @@ def test_shutdown_cancels_current_job_and_never_starts_waiting_jobs():
     closed = []
 
     class Worker:
+        # Blockiert den ersten Auftrag bis zum Abbruch und vermerkt, welche Aufnahmen gestartet
+        # wurden.
         def process_recording(self, recording_id, **kwargs):
             processed.append(recording_id)
             entered.set()
@@ -40,10 +44,13 @@ def test_shutdown_cancels_current_job_and_never_starts_waiting_jobs():
         queue.stop()
 
 
+# Prüft, dass das Herunterfahren auch bei einem nicht reagierenden Worker zeitlich begrenzt
+# bleibt.
 def test_shutdown_has_a_bound_even_if_worker_ignores_cancellation():
     entered, release = Event(), Event()
 
     class Worker:
+        # Simuliert einen Worker, der trotz Abbruchanforderung zunächst weiterläuft.
         def process_recording(self, *args, **kwargs):
             entered.set()
             release.wait(5)

@@ -1,3 +1,5 @@
+// Prüft die Darstellung fehlender, aktueller und früherer Ergebnisse im Dialog.
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -22,26 +24,26 @@ const _detections = <Map<String, dynamic>>[
   },
 ];
 
-http.Response _json(Object value) => http.Response(
+// Verpackt die vorgegebenen Daten als JSON-Antwort des simulierten HTTP-Servers.
+http.Response _json(Object value, [int statusCode = 200]) => http.Response(
   jsonEncode(value),
-  200,
+  statusCode,
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
 
+// Lässt ausstehende Animationen und Bildschirmaktualisierungen bis zum Stillstand laufen.
 Future<void> _settle(WidgetTester tester) => tester.pumpAndSettle(
   const Duration(milliseconds: 10),
   EnginePhase.sendSemanticsUpdate,
   const Duration(seconds: 1),
 );
 
-Future<void> _withResults(
+// Öffnet die Ergebnisse aus der Aufnahmenliste und führt die Anzeigeprüfung aus.
+Future<void> _openResults(
   WidgetTester tester, {
-  required String resultsState,
-  required String snapshotStatus,
-  required List<Map<String, dynamic>> detections,
+  required http.Response response,
   required Future<void> Function() check,
   String listStatus = 'done',
-  Map<String, dynamic>? provenance,
 }) async {
   var listGets = 0;
   var detectionGets = 0;
@@ -61,16 +63,7 @@ Future<void> _withResults(
     if (request.method == 'GET' &&
         request.url.path == '/recordings/recording/detections') {
       detectionGets++;
-      return _json({
-        'recording_id': 'recording',
-        'status': snapshotStatus,
-        'results_state': resultsState,
-        'analysis_provenance': ?provenance,
-        'last_successful_analysis_at': resultsState == 'none'
-            ? null
-            : '2026-10-20T17:16:59+00:00',
-        'detections': detections,
-      });
+      return response;
     }
     if (request.method == 'POST') posts++;
     return http.Response('{}', 404);
@@ -92,7 +85,6 @@ Future<void> _withResults(
     expect(find.text('forest.wav'), findsOneWidget);
     await tester.tap(find.text('Ergebnisse anzeigen'));
     await _settle(tester);
-    expect(find.byType(AlertDialog), findsOneWidget);
     expect(listGets, 1);
     expect(detectionGets, 1);
     await check();
@@ -104,9 +96,62 @@ Future<void> _withResults(
   }
 }
 
+Future<void> _withResults(
+  WidgetTester tester, {
+  required String resultsState,
+  required String snapshotStatus,
+  required List<Map<String, dynamic>> detections,
+  required Future<void> Function() check,
+  String listStatus = 'done',
+  Map<String, dynamic>? provenance,
+}) => _openResults(
+  tester,
+  listStatus: listStatus,
+  response: _json({
+    'recording_id': 'recording',
+    'status': snapshotStatus,
+    'results_state': resultsState,
+    'analysis_provenance': ?provenance,
+    'last_successful_analysis_at': resultsState == 'none'
+        ? null
+        : '2026-10-20T17:16:59+00:00',
+    'detections': detections,
+  }),
+  check: () async {
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await check();
+  },
+);
+
 // Eine leere Trefferliste reicht für die Überschrift im Dialog nicht aus.
 // Erfolg, frühere Ergebnisse und fehlende Analyse werden deshalb getrennt durchgespielt.
 void main() {
+  testWidgets('fehlender Artname meldet die betroffene Aufnahme', (
+    tester,
+  ) async {
+    await _openResults(
+      tester,
+      response: _json({
+        'detail': {
+          'code': 'invalid_stored_detection',
+          'recording_id': 'recording',
+          'message': 'Unabhängiger Backend-Text',
+        },
+      }, 409),
+      check: () async {
+        expect(find.byType(AlertDialog), findsNothing);
+        final message = find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.text(
+            'Die Analyseergebnisse für „forest.wav“ können nicht angezeigt werden. '
+            'Bei mindestens einem gespeicherten Treffer fehlt der Artname.',
+          ),
+        );
+        expect(message, findsOneWidget);
+      },
+    );
+  });
+
   for (final known in [true, false]) {
     testWidgets('zeigt Analyseherkunft auch ohne Treffer (erfasst: $known)', (
       tester,

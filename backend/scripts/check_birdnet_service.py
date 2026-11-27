@@ -1,3 +1,5 @@
+# Prüft Modellladen und BirdNET-Analyse manuell mit einer WAV-Beispieldatei.
+
 
 from pathlib import Path
 

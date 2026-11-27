@@ -1,3 +1,5 @@
+// Kapselt die HTTP-Aufrufe für Upload und Verwaltung von Aufnahmen.
+
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -5,39 +7,50 @@ import 'package:http/http.dart' as http;
 import '../models/recording.dart';
 import 'api_request.dart';
 
+/// Kennzeichnet einen Upload, den das Backend wegen der Dateigröße ablehnt.
 class RecordingTooLargeException implements Exception {
+  /// Kennzeichnet eine ausgewählte Datei als zu groß für den Upload.
   const RecordingTooLargeException();
 }
 
+/// Meldet einen fehlgeschlagenen Versuch, Aufnahmezeit oder Ort zu speichern.
 class RecordingContextException implements Exception {
   final String message;
+  /// Übernimmt die Fehlermeldung zum Speichern von Ort oder Aufnahmezeit.
   const RecordingContextException(this.message);
 }
 
+/// Meldet eine fehlgeschlagene Löschanfrage mit HTTP-Status und lesbarem Grund.
 class RecordingDeleteException implements Exception {
   final int statusCode;
   final String message;
 
+  /// Übernimmt Statuscode und Meldung eines fehlgeschlagenen Löschaufrufs.
   const RecordingDeleteException({
     required this.statusCode,
     required this.message,
   });
 
+  /// Formatiert den Löschfehler mit seinem Statuscode als Text.
   @override
   String toString() => 'RecordingDeleteException($statusCode): $message';
 }
 
+/// Übersetzt Lese- und Schreibaktionen für Aufnahmen in HTTP-Anfragen an das
+/// Backend.
 class RecordingsApi {
   final http.Client client;
   final Duration requestTimeout;
   final Duration uploadTimeout;
 
+  /// Richtet Client und Zeitlimits für Aufnahmenverwaltung und Dateiübertragung ein.
   RecordingsApi({
     required this.client,
     this.requestTimeout = const Duration(seconds: 10),
     this.uploadTimeout = const Duration(seconds: 60),
   });
 
+  /// Lädt die Liste vom Backend und wandelt jede Zeile in eine Aufnahme um.
   Future<List<Recording>> getRecordings() async {
     final response = await sendApiRequest(
       client: client,
@@ -74,6 +87,7 @@ class RecordingsApi {
     }).toList();
   }
 
+  /// Sendet die geänderten Felder für Ort und Aufnahmezeit an die vorhandene Aufnahme.
   Future<void> updateRecordingContext(
     String recordingId,
     Map<String, String?> changes,
@@ -103,6 +117,7 @@ class RecordingsApi {
     });
   }
 
+  /// Fordert die Löschung an und behandelt eine bereits fehlende Aufnahme als erledigt.
   Future<void> deleteRecording(String recordingId) async {
     final response = await sendApiRequest(
       client: client,
@@ -130,6 +145,8 @@ class RecordingsApi {
     );
   }
 
+  /// Liest den Grund für eine abgelehnte Löschung oder liefert eine verständliche
+  /// Ersatzmeldung.
   String _readDeleteErrorMessage(http.Response response) {
     try {
       final data = jsonDecode(response.body);
@@ -143,6 +160,7 @@ class RecordingsApi {
     return 'Löschen fehlgeschlagen (HTTP ${response.statusCode}).';
   }
 
+  /// Sendet die WAV-Datei als Formularfeld und liest die Bestätigung des Backends.
   Future<RecordingUploadResult> uploadRecording({
     required String filename,
     required List<int> bytes,

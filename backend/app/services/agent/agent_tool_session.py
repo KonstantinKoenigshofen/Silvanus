@@ -1,3 +1,6 @@
+# Verwaltet Werkzeugaufrufe, gelesene Datenstände und zitierbare Quellen während einer
+# Chatfrage.
+
 import asyncio
 import copy
 import json
@@ -15,6 +18,7 @@ from app.services.agent.agent_read_tools import AgentReadTools, AgentRecordingNo
 from app.services.agent.analysis_comparison import comparison_note
 
 
+# Serialisiert Werkzeugdaten als JSON und weist nicht endliche Zahlen zurück.
 def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False)
 
@@ -48,10 +52,12 @@ TOOL_DEFINITIONS = (
 )
 
 
+# Weist JSON-Sonderwerte wie NaN beim Lesen der Werkzeugargumente zurück.
 def _reject_constant(value: str) -> None:
     raise ValueError("Nicht endliche JSON-Zahl")
 
 
+# Liest eine JSON-Zahl und erkennt auch einen Überlauf ins Unendliche.
 def _finite_float(value: str) -> float:
     number = float(value)
     if not math.isfinite(number):
@@ -59,6 +65,7 @@ def _finite_float(value: str) -> float:
     return number
 
 
+# Baut ein JSON-Objekt auf und meldet doppelt vergebene Schlüssel.
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result = {}
     for key, value in pairs:
@@ -68,6 +75,7 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+# Liest die Argumente eines Aufrufs und prüft erlaubte sowie erforderliche Felder.
 def _arguments(raw: str, *, allowed: set[str], required: set[str]) -> dict[str, Any]:
     if not isinstance(raw, str) or len(raw) > 8000:
         raise ValueError("Ungültige Argumente")
@@ -80,6 +88,7 @@ def _arguments(raw: str, *, allowed: set[str], required: set[str]) -> dict[str, 
     return value
 
 
+# Baut eine Fehlerantwort, die als Werkzeugergebnis ans Modell zurückgeht.
 def _error(code: str, message: str) -> str:
     return _json({"ok": False, "error": {"code": code, "message": message}})
 
@@ -87,6 +96,7 @@ def _error(code: str, message: str) -> str:
 class AgentToolSession:
     """Werkzeugzugriff und Quellensnapshots genau eines Frageablaufs."""
 
+    # Legt den Quellenspeicher für die Bearbeitung einer einzelnen Frage an.
     def __init__(self, read_tools: AgentReadTools):
         self._tools = read_tools
         self._sources: dict[str, AgentSource] = {}
@@ -94,6 +104,8 @@ class AgentToolSession:
         self._list_total: int | None = None
         self.read_attempted = False
 
+    # Prüft einen Werkzeugaufruf, liest die angeforderten Daten und liefert das Ergebnis als
+    # JSON.
     async def execute(self, call: ToolCall) -> str:
         if call.name == "list_recordings":
             function = self._tools.list_recordings
@@ -136,18 +148,22 @@ class AgentToolSession:
         self._sources, self._revisions, self._list_total = sources, revisions, total
         return content
 
+    # Bereitet Werkzeugdaten und neue Quellen vor, bevor die Sitzung sie gemeinsam übernimmt.
     def _prepare(self, name: str, result: dict) -> tuple[str, dict, dict, int | None]:
         data = copy.deepcopy(result)
         sources = self._sources.copy()
         revisions = self._revisions.copy()
         total = self._list_total
 
+        # Vergibt eine Quellenkennung und merkt sich die dazugehörigen Daten und Aufnahmen.
         def add(kind: Literal["recording_list", "recording", "detection"], values: dict,
                 recording_ids: tuple[str, ...]) -> str:
             source_id = f"S{len(sources) + 1}"
             sources[source_id] = AgentSource(source_id, kind, _json(values), recording_ids)
             return source_id
 
+        # Erstellt die Quelle einer Aufnahme und erkennt widersprüchliche Daten aus früheren
+        # Abrufen.
         def recording_source(recording: dict, counts: dict | None = None) -> str:
             identifier = recording["id"]
             keys = ("filename", "status", "uploaded_at", "last_successful_analysis_at", "results_state",
@@ -189,6 +205,7 @@ class AgentToolSession:
                 }, (data["recording"]["id"],))
         return _json({"ok": True, "data": data}), sources, revisions, total
 
+    # Löst die zitierten Kennungen zu den tatsächlich gelieferten Quellen dieser Frage auf.
     def response_sources(self, source_ids: tuple[str, ...]) -> tuple[AgentSource, ...]:
         if type(source_ids) is not tuple or any(not isinstance(item, str) for item in source_ids):
             raise AgentProtocolError("Die Quellenangaben des Modells sind ungültig.")
@@ -201,6 +218,7 @@ class AgentToolSession:
         except KeyError as error:
             raise AgentProtocolError("Das Modell hat eine unbekannte Quelle angegeben.") from error
 
+    # Vergleicht die Analysebedingungen der Aufnahmen, die in der Antwort zitiert werden.
     def comparison_note(self, sources: tuple[AgentSource, ...]) -> str | None:
         recording_ids = {identifier for source in sources for identifier in source.recording_ids}
         return comparison_note(self._revisions[identifier] for identifier in recording_ids)

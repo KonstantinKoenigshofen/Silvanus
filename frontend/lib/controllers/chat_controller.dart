@@ -1,3 +1,5 @@
+// Verwaltet den sichtbaren Chatverlauf und die Bearbeitung einzelner Fragen.
+
 import 'package:flutter/foundation.dart';
 
 import '../models/chat_exchange.dart';
@@ -13,13 +15,18 @@ class ChatController extends ChangeNotifier {
   int _nextId = 1;
   String? _validationMessage;
 
+  /// Verbindet den lokalen Frageverlauf mit der Chat-API.
   ChatController({required ChatApi api}) : _api = api;
 
+  /// Liefert die bisherigen Fragen samt Antwort- oder Fehlerzustand für die Anzeige.
   List<ChatExchange> get exchanges => _exchanges;
+  /// Zeigt an, ob der Controller gerade auf eine Antwort des Backends wartet.
   bool get isSending => _isSending;
+  /// Liefert den Hinweis zu einer ungültigen Eingabe für das Fragefeld.
   String? get validationMessage => _validationMessage;
 
-  /// true nur für eine erfolgreich übernommene Antwort.
+  /// Sendet die Frage und ergänzt den Verlauf um die Antwort oder eine Fehlermeldung.
+  /// Gibt bei einer erfolgreich übernommenen Antwort true zurück.
   /// Weitere Sendewünsche während einer laufenden Anfrage werden ignoriert.
   Future<bool> send(String question) async {
     if (_disposed || _isSending) return false;
@@ -77,6 +84,7 @@ class ChatController extends ChangeNotifier {
     return succeeded && !_disposed;
   }
 
+  /// Beendet die Benachrichtigungen und verwirft später eintreffende Antworten.
   @override
   void dispose() {
     if (_disposed) return;
@@ -87,6 +95,7 @@ class ChatController extends ChangeNotifier {
   }
 }
 
+/// Übersetzt Fehler der Chat-API in die Rückmeldung für den sichtbaren Verlauf.
 ChatFailure _failureFor(Object error) {
   if (error is ChatApiException) {
     return ChatFailure(

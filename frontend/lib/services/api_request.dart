@@ -1,3 +1,6 @@
+// Führt abbrechbare HTTP-Anfragen mit einem gemeinsamen Zeitlimit für Versand
+// und Antwort aus.
+
 import 'dart:async';
 
 import 'package:http/http.dart' as http;
@@ -6,8 +9,10 @@ import 'package:http/http.dart' as http;
 class ApiTimeoutException implements Exception {
   final String message;
 
+  /// Übernimmt den Hinweis für eine Anfrage, deren Zeitlimit abgelaufen ist.
   const ApiTimeoutException(this.message);
 
+  /// Gibt die Zeitüberschreitung mit ihrer Meldung als Text zurück.
   @override
   String toString() => 'ApiTimeoutException: $message';
 }
@@ -23,6 +28,7 @@ Future<http.Response> sendApiRequest({
   // Sobald er abgeschlossen wird, erhält die Anfrage ihr Abbruchsignal.
   final abort = Completer<void>();
 
+  /// Sendet die vorbereitete Anfrage und liest auch den Antwortinhalt vollständig ein.
   Future<http.Response> sendAndRead() async {
     final request = buildRequest(abort.future);
     final response = await client.send(request);

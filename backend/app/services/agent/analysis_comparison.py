@@ -15,6 +15,7 @@ SETTING_LABELS = {
 }
 
 
+# Prüft, ob Modell und Einstellungen für einen Vergleich ausreichend dokumentiert sind.
 def _documented(profile: dict | None) -> bool:
     return (
         isinstance(profile, dict)
@@ -23,6 +24,7 @@ def _documented(profile: dict | None) -> bool:
     )
 
 
+# Ermittelt, welche Modellangaben oder Einstellungen sich zwischen den Aufnahmen unterscheiden.
 def _differences(rows: list[dict], keys: Iterable[str], labels: dict[str, str]) -> list[str]:
     missing = object()
     differences = []

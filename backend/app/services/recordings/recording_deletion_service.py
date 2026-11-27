@@ -5,7 +5,6 @@ import stat
 from contextlib import closing
 from pathlib import Path
 
-from app.repositories.recording_repository import initialize_database
 from app.storage_paths import recording_file_name, resolve_recording_path
 
 
@@ -13,18 +12,22 @@ logger = logging.getLogger(__name__)
 _STAGE_PREFIX = ".silvanus-delete-"
 
 
+# Meldet, dass die zu löschende Aufnahme in SQLite fehlt.
 class RecordingNotFoundError(LookupError):
     pass
 
 
+# Kennzeichnet einen Aufnahme- oder Dateizustand, der die Löschung verhindert.
 class RecordingDeletionConflict(ValueError):
     pass
 
 
+# Meldet einen Speicherfehler beim Löschen der Aufnahme.
 class RecordingDeletionError(RuntimeError):
     pass
 
 
+# Bildet aus der Aufnahme-ID den regulären WAV-Pfad und den Zwischennamen fürs Löschen.
 def _managed_paths(upload_dir: Path, recording_id: str) -> tuple[Path, Path]:
     try:
         name = recording_file_name(recording_id)
@@ -37,6 +40,7 @@ def _managed_paths(upload_dir: Path, recording_id: str) -> tuple[Path, Path]:
     )
 
 
+# Prüft, ob unter diesem Pfad eine reguläre Datei liegt, und erkennt problematische Dateitypen.
 def _regular_or_missing(path: Path) -> bool:
     """lstat folgt auch einem dangling Symlink nicht."""
     try:
@@ -48,6 +52,7 @@ def _regular_or_missing(path: Path) -> bool:
     return True
 
 
+# Prüft vor dem Löschen, ob der gespeicherte Pfad zur erwarteten WAV-Datei gehört.
 def _validate_stored_path(stored_path: str, expected: Path) -> None:
     try:
         resolve_recording_path(expected.parent, expected.stem, stored_path)
@@ -55,6 +60,7 @@ def _validate_stored_path(stored_path: str, expected: Path) -> None:
         raise RecordingDeletionConflict("Der gespeicherte Audiopfad ist ungültig.") from exc
 
 
+# Entfernt den verbliebenen Dateirest einer bereits in der Datenbank abgeschlossenen Löschung.
 def _cleanup_stage(stage: Path, recording_id: str) -> None:
     try:
         if _regular_or_missing(stage):
@@ -85,7 +91,6 @@ def _delete_recording(db_path: Path, upload_dir: Path, recording_id: str) -> Non
     Vor dem Commit bleibt die WAV wiederherstellbar. Nach dem Commit ist die
     logische Löschung abgeschlossen; endgültiges Aufräumen ist nachholbar.
     """
-    initialize_database(db_path)
     with closing(sqlite3.connect(db_path)) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
         staged = False
@@ -150,12 +155,13 @@ def _delete_recording(db_path: Path, upload_dir: Path, recording_id: str) -> Non
         _cleanup_stage(stage, recording_id)
 
 
+# Schließt unterbrochene Löschungen ab oder stellt die WAV wieder her, wenn der Datenbankeintrag
+# noch existiert.
 def recover_recording_deletions(db_path: Path, upload_dir: Path) -> None:
     """Wird unter der Backend-Instanzsperre vor dem Start der Queue aufgerufen."""
     directory = Path(upload_dir).resolve()
     if not directory.exists():
         return
-    initialize_database(db_path)
     for candidate in sorted(directory.glob(f"{_STAGE_PREFIX}*.wav")):
         recording_id = candidate.name[len(_STAGE_PREFIX):-len(".wav")]
         source, stage = _managed_paths(directory, recording_id)

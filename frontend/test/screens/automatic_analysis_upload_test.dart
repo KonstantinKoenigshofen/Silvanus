@@ -1,3 +1,6 @@
+// Prüft, wie die Datenansicht eine beim Upload automatisch eingereihte Analyse
+// übernimmt.
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -8,11 +11,13 @@ import 'package:frontend/screens/recordings_screen.dart';
 import 'package:frontend/services/analysis_api.dart';
 import 'package:frontend/services/recordings_api.dart';
 
+// Verpackt die vorgegebenen Daten als JSON-Antwort des simulierten HTTP-Servers.
 http.Response _json(Object body, int status) => http.Response(
       jsonEncode(body), status,
       headers: {'content-type': 'application/json; charset=utf-8'},
     );
 
+// Baut die Aufnahmeansicht mit kontrollierter Dateiauswahl und simuliertem Backend auf.
 Future<void> _showScreen(WidgetTester tester, http.Client client) async {
   await tester.pumpWidget(MaterialApp(
     home: RecordingsScreen(
@@ -28,6 +33,7 @@ Future<void> _showScreen(WidgetTester tester, http.Client client) async {
   await tester.pumpAndSettle();
 }
 
+// Lässt Flutter anstehende Widget-Aktualisierungen und asynchrone Rückmeldungen verarbeiten.
 Future<void> _flush(WidgetTester tester) async {
   await tester.pump();
   await tester.pump();

@@ -1,3 +1,6 @@
+// Prüft, wie sich Aufnahmezeit und Ort im Dialog bearbeiten, löschen und
+// validieren lassen.
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -43,6 +46,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      // Tippt die angegebene Beschriftung an und wartet auf die aktualisierte Ansicht.
       Future<void> tap(String label) async {
         await tester.tap(find.text(label));
         await tester.pumpAndSettle();

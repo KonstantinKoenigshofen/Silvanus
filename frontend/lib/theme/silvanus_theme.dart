@@ -1,6 +1,10 @@
+// Legt die gemeinsame visuelle Gestaltung der Flutter-Oberfläche fest.
+
 import 'package:flutter/material.dart';
 
+/// Stellt die Farbpalette und das helle Material-Theme für die App bereit.
 class SilvanusTheme {
+  /// Beschränkt den Zugriff auf die gemeinsamen Farben und das Theme auf die Klassenebene.
   SilvanusTheme._();
 
   static const Color forest = Color(0xFF344E41);
@@ -15,6 +19,7 @@ class SilvanusTheme {
 
   static final ThemeData light = _buildLight();
 
+  /// Erzeugt das helle Material-Theme für die Silvanus-Oberfläche.
   static ThemeData _buildLight() {
     // main.dart übergibt dieses Theme an MaterialApp. Widgets können die Farben
     // über ihre Rolle abrufen, etwa onSurface für Text auf einer Oberfläche.

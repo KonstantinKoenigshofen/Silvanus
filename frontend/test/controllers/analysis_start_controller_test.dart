@@ -1,3 +1,6 @@
+// Prüft zulässige Analysestarts, die Startsperre und den Umgang mit der
+// Startbestätigung.
+
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -9,16 +12,21 @@ import 'package:frontend/services/analysis_api.dart';
 import 'package:frontend/services/api_request.dart';
 import 'package:frontend/services/recordings_api.dart';
 
+/// Erkennt unerwartete Netzwerkaufrufe und beobachtet, wann der Testclient
+/// geschlossen wird.
 class _Client extends http.BaseClient {
   int sends = 0;
   int closes = 0;
 
+  // Meldet einen unerwarteten HTTP-Aufruf, damit der Test keine echte Netzwerkverbindung
+  // verwendet.
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) {
     sends++;
     return Future.error(StateError('Unerwarteter HTTP-Aufruf'));
   }
 
+  // Zählt das Schließen des Clients, damit der Test seine Lebensdauer überprüfen kann.
   @override
   void close() {
     closes++;
@@ -26,21 +34,28 @@ class _Client extends http.BaseClient {
   }
 }
 
+/// Erfasst Kennung, Wiederholungsoption und noch ausstehende Antwort eines
+/// Startaufrufs.
 class _StartCall {
   final String recordingId;
   final bool reanalyze;
   final response = Completer<String?>();
 
+  // Merkt sich Aufnahme-ID und Wiederholungsoption eines angeforderten Analysestarts.
   _StartCall(this.recordingId, {required this.reanalyze});
 }
 
+/// Vermerkt Startaufrufe und lässt den Test Bestätigung oder Fehler auslösen.
 class _AnalysisApi extends AnalysisApi {
   final calls = <_StartCall>[];
   Object? synchronousError;
 
+  // Konfiguriert die simulierte Analyse-API mit dem HTTP-Client des Tests.
   _AnalysisApi(_Client client)
     : super(client: client, baseUrl: Uri.parse('http://127.0.0.1:8000'));
 
+  // Erfasst Aufnahme und Wiederholungswunsch und lässt den Test Erfolg oder Fehler des Starts
+  // auslösen.
   @override
   Future<String?> startAnalysis(String recordingId, {bool reanalyze = false}) {
     final error = synchronousError;
@@ -51,12 +66,16 @@ class _AnalysisApi extends AnalysisApi {
   }
 }
 
+/// Ermöglicht laufende Listenabrufe und Uploads während eines simulierten
+/// Analysestarts.
 class _RecordingsApi extends RecordingsApi {
   final gets = <Completer<List<Recording>>>[];
   final uploads = <Completer<RecordingUploadResult>>[];
 
+  // Verbindet die simulierte Aufnahmeverwaltung mit dem beobachtbaren Testclient.
   _RecordingsApi(_Client client) : super(client: client);
 
+  // Stellt einen steuerbaren Listenabruf bereit, den der Test mit einem Datenstand abschließt.
   @override
   Future<List<Recording>> getRecordings() {
     final response = Completer<List<Recording>>();
@@ -64,6 +83,7 @@ class _RecordingsApi extends RecordingsApi {
     return response.future;
   }
 
+  // Hält einen Upload zum Vergleich mit einer zeitgleich gestarteten Analyse offen.
   @override
   Future<RecordingUploadResult> uploadRecording({
     required String filename,
@@ -75,9 +95,12 @@ class _RecordingsApi extends RecordingsApi {
   }
 }
 
+// Erzeugt eine bereits hochgeladene Testaufnahme, für die ein Analysestart möglich ist.
 Recording _recording(String id) =>
     Recording.fromJson({'id': id, 'filename': '$id.wav', 'status': 'uploaded'});
 
+/// Verbindet den Controller mit Test-APIs und erleichtert das Bestätigen eines
+/// Starts.
 class _Harness {
   final client = _Client();
   late final recordingsApi = _RecordingsApi(client);
@@ -88,17 +111,20 @@ class _Harness {
   );
   bool _disposed = false;
 
+  // Gibt den Controller genau einmal frei, auch wenn der Test ihn bereits geschlossen hat.
   void disposeController() {
     if (_disposed) return;
     _disposed = true;
     controller.dispose();
   }
 
+  // Räumt den Testcontroller auf und schließt den dazugehörigen HTTP-Client.
   void close() {
     disposeController();
     client.close();
   }
 
+  // Startet die Analyse im Controller und bestätigt sie mit der vorgegebenen Versuchs-ID.
   Future<AnalysisStartOutcome?> startSuccessfully(
     String id, {
     bool reanalyze = false,
@@ -110,6 +136,7 @@ class _Harness {
   }
 }
 
+// Vergleicht die Fehlerrückmeldung des Controllers und den erwarteten Bedarf zum Nachladen.
 void _expectFailure(
   AnalysisStartOutcome? outcome, {
   required String message,

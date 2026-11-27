@@ -1,3 +1,6 @@
+// Prüft Meldungen und erneute Bedienbarkeit nach HTTP-Zeitüberschreitungen in
+// der Datenansicht.
+
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -25,11 +28,13 @@ const _pollingWarning =
     'nicht aktualisiert werden. Die angezeigten Daten können veraltet sein. '
     'Neuer Versuch erfolgt automatisch.';
 
+// Verpackt die vorgegebenen Daten als JSON-Antwort des simulierten HTTP-Servers.
 http.Response _json(Object value, [int status = 200]) => http.Response(
   jsonEncode(value),
   status,
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
+// Erzeugt eine Beispielantwort des Backends für den Abruf des Aufnahmebestands.
 List<Map<String, dynamic>> _recordings(String status) => [
   {
     'id': 'recording',
@@ -41,16 +46,19 @@ List<Map<String, dynamic>> _recordings(String status) => [
     'last_completed_analysis_attempt_id': status == 'done' ? 'attempt' : null,
   },
 ];
+// Lässt Flutter anstehende Widget-Aktualisierungen und asynchrone Rückmeldungen verarbeiten.
 Future<void> _flush(WidgetTester tester) async {
   await tester.pump();
   await tester.pump();
 }
 
+// Rückt die simulierte Uhr vor und verarbeitet die dadurch ausgelösten UI-Aktualisierungen.
 Future<void> _advance(WidgetTester tester, int seconds) async {
   await tester.pump(Duration(seconds: seconds));
   await _flush(tester);
 }
 
+// Baut die Aufnahmeansicht mit der simulierten API für den angegebenen Prüfabschnitt auf.
 Future<void> _withScreen(
   WidgetTester tester,
   http.Client client,

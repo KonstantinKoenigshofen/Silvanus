@@ -1,3 +1,5 @@
+# Schreibt hochgeladene Aufnahmen mit Größenlimit in den Audiospeicher.
+
 
 from pathlib import Path
 from typing import BinaryIO

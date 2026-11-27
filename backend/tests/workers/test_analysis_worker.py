@@ -1,3 +1,6 @@
+# Prüft Analyseabschluss, Wiederholung und Schutz vor verspäteten Schreibvorgängen
+# älterer Versuche.
+
 
 import pytest
 import sqlite3
@@ -7,9 +10,9 @@ from unittest.mock import Mock
 from tests.analysis_examples import analysis_result
 
 from app.repositories.recording_repository import (
-    initialize_database,
     get_recording,
 )
+from app.repositories.schema_migrations import migrate_database
 from app.repositories.detection_repository import (
     create_detection,
     list_detections,
@@ -18,10 +21,11 @@ from app.repositories.analysis_job_repository import request_recording_analysis
 from app.workers.analysis_worker import AnalysisWorker
 
 
+# Prüft, dass der Worker einen erfolgreichen Auftrag samt Treffern in der Datenbank abschließt.
 def test_worker_processes_recording_successfully(tmp_path):
     # Arrange: Datenbank vorbereiten
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     recording_id = "recording-123"
 
@@ -114,12 +118,13 @@ def test_worker_processes_recording_successfully(tmp_path):
 
 
 
+# Prüft, dass ein Fehler beim Rechnen den aktiven Versuch als fehlgeschlagen markiert.
 def test_worker_marks_recording_failed_when_analysis_raises(
     tmp_path,
 ):
     # Arrange
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     recording_id = "recording-123"
 
@@ -193,10 +198,11 @@ def test_worker_marks_recording_failed_when_analysis_raises(
 
 
 
+# Prüft, dass der Worker einen bereits laufenden Versuch nicht erneut übernimmt.
 def test_worker_rejects_already_processing_recording(tmp_path):
     # Arrange
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     recording_id = "recording-123"
 
@@ -259,10 +265,11 @@ def test_worker_rejects_already_processing_recording(tmp_path):
 
 
 
+# Prüft die Wiederholung eines fehlgeschlagenen Altdatensatzes mit vorhandenen Ergebnissen.
 def test_worker_retries_failed_legacy_recording_with_previous_results(tmp_path):
     # Arrange
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     recording_id = "recording-123"
     old_timestamp = "2020-01-01T12:00:00+00:00"
@@ -369,10 +376,11 @@ def test_worker_retries_failed_legacy_recording_with_previous_results(tmp_path):
 
 
 
+# Prüft den erfolgreichen Abschluss eines neuen Versuchs nach einem früheren Fehlschlag.
 def test_worker_retries_failed_recording_successfully(tmp_path):
     # Arrange
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     recording_id = "recording-123"
 
@@ -455,10 +463,11 @@ def test_worker_retries_failed_recording_successfully(tmp_path):
 
 
 
+# Prüft, dass ein fehlgeschlagener Folgeversuch die früheren Treffer erhält.
 def test_failed_reanalysis_preserves_previous_results(tmp_path):
     # Arrange
     db_path = tmp_path / "ecosense-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     recording_id = "recording-123"
     old_timestamp = "2026-10-18T12:00:00+00:00"
@@ -559,7 +568,7 @@ def test_failed_reanalysis_preserves_previous_results(tmp_path):
 @pytest.mark.parametrize("inference_fails", [False, True])
 def test_stale_worker_cannot_complete_or_fail_a_newer_attempt(tmp_path, inference_fails):
     db_path = tmp_path / "stale.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
     recording_id = "recording-stale"
     with sqlite3.connect(db_path) as connection:
         connection.execute(
@@ -580,6 +589,8 @@ def test_stale_worker_cannot_complete_or_fail_a_newer_attempt(tmp_path, inferenc
     request_recording_analysis(db_path, recording_id, "attempt-a", reanalyze=True)
     newer_state = None
 
+    # Simuliert Erfolg oder Fehler eines alten Workers, während die Datenbank schon den neueren
+    # Versuch kennt.
     def analyze(_recording_id):
         nonlocal newer_state
         # Simuliert einen verspäteten Worker, dessen Auftrag bereits ersetzt wurde.

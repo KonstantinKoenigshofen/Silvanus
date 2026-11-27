@@ -1,6 +1,9 @@
+// Liest Chatantworten und prüft die mitgelieferten Quellen nach Typ.
+
 import 'analysis_results.dart';
 import 'recording.dart';
 
+/// Unterscheidet Bestandsübersicht, Aufnahme und Artentreffer als Quelle.
 enum ChatSourceKind { recordingList, recording, detection }
 
 /// Antwort und Quellensnapshots genau eines POST-/chat-Aufrufs.
@@ -9,12 +12,14 @@ class ChatResponse {
   final String? comparisonNote;
   final List<ChatSource> sources;
 
+  /// Hält den Antworttext mit seinen Quellen und einem optionalen Vergleichshinweis zusammen.
   const ChatResponse._({
     required this.answer,
     required this.sources,
     this.comparisonNote,
   });
 
+  /// Prüft die Chatantwort und wandelt jede mitgelieferte Quelle in ihren Dart-Typ um.
   factory ChatResponse.fromJson(Map<String, dynamic> json) {
     final answer = _text(json, 'answer', maxLength: 12000);
     final rawSources = json['sources'];
@@ -53,8 +58,10 @@ class ChatResponse {
 sealed class ChatSource {
   final String sourceId;
 
+  /// Übernimmt die Kennung, über die diese Quelle innerhalb der Antwort zitiert wird.
   const ChatSource._(this.sourceId);
 
+  /// Gibt an, ob der Beleg eine Aufnahmenliste, eine Aufnahme oder einen Treffer beschreibt.
   ChatSourceKind get kind;
 
   // Der Wert kind aus der Python-API bestimmt, welche Felder zur Quelle gehören.
@@ -108,6 +115,7 @@ sealed class ChatSource {
   }
 }
 
+/// Belegt den Umfang der gelesenen Aufnahmenliste und der ausgewerteten Seite.
 final class ChatRecordingListSource extends ChatSource {
   final int total;
   final int limit;
@@ -115,6 +123,7 @@ final class ChatRecordingListSource extends ChatSource {
   final int returnedCount;
   final bool hasMore;
 
+  /// Speichert die Seitenangaben der Aufnahmenliste, auf die sich die Antwort stützt.
   const ChatRecordingListSource._({
     required String sourceId,
     required this.total,
@@ -124,10 +133,13 @@ final class ChatRecordingListSource extends ChatSource {
     required this.hasMore,
   }) : super._(sourceId);
 
+  /// Kennzeichnet die Quelle als Übersicht mehrerer Aufnahmen.
   @override
   ChatSourceKind get kind => ChatSourceKind.recordingList;
 }
 
+/// Belegt Metadaten und Ergebnisstand einer Aufnahme, optional mit
+/// Trefferzählung.
 final class ChatRecordingSource extends ChatSource {
   final String recordingId;
   final String filename;
@@ -137,6 +149,7 @@ final class ChatRecordingSource extends ChatSource {
   final AnalysisResultsState resultsState;
   final ChatDetectionCounts? detectionCounts;
 
+  /// Speichert die Metadaten einer zitierten Aufnahme zum Zeitpunkt der Antwort.
   const ChatRecordingSource._({
     required String sourceId,
     required this.recordingId,
@@ -148,17 +161,22 @@ final class ChatRecordingSource extends ChatSource {
     required this.detectionCounts,
   }) : super._(sourceId);
 
+  /// Kennzeichnet die Quelle als Beleg für eine einzelne Aufnahme.
   @override
   ChatSourceKind get kind => ChatSourceKind.recording;
 
+  /// Übersetzt den gespeicherten Statuswert in den Aufnahmestatus der Oberfläche.
   RecordingStatus get status => RecordingStatus.fromValue(rawStatus);
 }
 
+/// Hält die Gesamtzahl und die anhand der Konfidenzschwelle gefilterte
+/// Trefferzahl fest.
 final class ChatDetectionCounts {
   final int totalDetections;
   final int matchingDetections;
   final double minConfidence;
 
+  /// Bündelt Trefferzahl, Zahl der passenden Treffer und verwendete Konfidenzschwelle.
   const ChatDetectionCounts._({
     required this.totalDetections,
     required this.matchingDetections,
@@ -166,6 +184,8 @@ final class ChatDetectionCounts {
   });
 }
 
+/// Belegt einen Artentreffer mit Konfidenz, Zeitabschnitt und zugehöriger
+/// Aufnahme.
 final class ChatDetectionSource extends ChatSource {
   final String recordingId;
   final String filename;
@@ -176,6 +196,7 @@ final class ChatDetectionSource extends ChatSource {
   final DateTime lastSuccessfulAnalysisAt;
   final AnalysisResultsState resultsState;
 
+  /// Hält die Angaben zu einem zitierten Modelltreffer und seiner Position in der WAV fest.
   const ChatDetectionSource._({
     required String sourceId,
     required this.recordingId,
@@ -188,10 +209,12 @@ final class ChatDetectionSource extends ChatSource {
     required this.resultsState,
   }) : super._(sourceId);
 
+  /// Kennzeichnet die Quelle als Beleg für einen einzelnen Treffer.
   @override
   ChatSourceKind get kind => ChatSourceKind.detection;
 }
 
+/// Liest ein erforderliches Textfeld und prüft bei Bedarf die zulässige Zeichenzahl.
 String _text(Map<String, dynamic> json, String field, {int? maxLength}) {
   final value = json[field];
   if (value is! String ||
@@ -202,6 +225,7 @@ String _text(Map<String, dynamic> json, String field, {int? maxLength}) {
   return value;
 }
 
+/// Liest eine ganze Zahl und prüft die für das betreffende Quellenfeld geltenden Grenzen.
 int _count(
   Map<String, dynamic> json,
   String field, {
@@ -219,6 +243,7 @@ int _count(
   return value;
 }
 
+/// Liest ein Feld, dessen JSON-Wert ausdrücklich wahr oder falsch sein muss.
 bool _boolean(Map<String, dynamic> json, String field) {
   final value = json[field];
   if (value is! bool) {
@@ -227,6 +252,7 @@ bool _boolean(Map<String, dynamic> json, String field) {
   return value;
 }
 
+/// Liest einen endlichen Zahlenwert für die Daten der Quelle.
 double _number(Map<String, dynamic> json, String field) {
   final value = json[field];
   if (value is! num || !value.toDouble().isFinite) {
@@ -235,6 +261,7 @@ double _number(Map<String, dynamic> json, String field) {
   return value.toDouble();
 }
 
+/// Liest einen Konfidenzwert und prüft, ob er zwischen null und eins liegt.
 double _confidence(Map<String, dynamic> json, String field) {
   final value = _number(json, field);
   if (value < 0 || value > 1) {
@@ -245,6 +272,7 @@ double _confidence(Map<String, dynamic> json, String field) {
   return value;
 }
 
+/// Wandelt ein erforderliches Zeitfeld der Quelle in ein Dart-Datum um.
 DateTime _timestamp(Map<String, dynamic> json, String field) {
   final value = DateTime.tryParse(_text(json, field));
   if (value == null) {
@@ -253,6 +281,7 @@ DateTime _timestamp(Map<String, dynamic> json, String field) {
   return value;
 }
 
+/// Liest einen Zeitpunkt, dessen Feld vorhanden sein muss, aber null enthalten darf.
 DateTime? _nullableTimestamp(Map<String, dynamic> json, String field) {
   if (!json.containsKey(field)) {
     throw FormatException('Der Zeitpunkt "$field" fehlt.');
@@ -260,6 +289,7 @@ DateTime? _nullableTimestamp(Map<String, dynamic> json, String field) {
   return json[field] == null ? null : _timestamp(json, field);
 }
 
+/// Ordnet der Quelle einen Ergebniszustand zu und prüft, ob er zu einem Treffer passt.
 AnalysisResultsState _resultsState(
   Map<String, dynamic> json, {
   bool detection = false,
@@ -274,6 +304,7 @@ AnalysisResultsState _resultsState(
   };
 }
 
+/// Liest die optionalen Filterzählungen und prüft, dass die zugehörigen Felder zusammenpassen.
 ChatDetectionCounts? _detectionCounts(Map<String, dynamic> json) {
   const fields = ['total_detections', 'matching_detections', 'min_confidence'];
   if (!fields.any(json.containsKey)) return null;

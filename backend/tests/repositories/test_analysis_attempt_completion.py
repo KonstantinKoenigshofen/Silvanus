@@ -1,3 +1,6 @@
+# Prüft, ob die Versuchskennung beim erfolgreichen und fehlgeschlagenen Abschluss
+# gespeichert wird.
+
 from tests.analysis_examples import TEST_PROVENANCE
 
 from app.repositories.analysis_job_repository import (
@@ -7,12 +10,14 @@ from app.repositories.analysis_job_repository import (
 )
 from app.repositories.analysis_repository import complete_recording_analysis
 from app.repositories.recording_repository import create_recording, get_recording
+from app.repositories.schema_migrations import migrate_database
 
 
 # Nach dem Abschluss verbindet die letzte Versuchs-ID den gespeicherten Status
 # mit genau dem Auftrag, auf dessen Ende das Frontend wartet.
 def test_successful_analysis_saves_attempt_id(tmp_path):
     db_path = tmp_path / "test.sqlite"
+    migrate_database(db_path)
     create_recording(
         db_path=db_path,
         recording_id="recording-123",
@@ -41,8 +46,10 @@ def test_successful_analysis_saves_attempt_id(tmp_path):
     assert recording["last_successful_analysis_at"] is not None
 
 
+# Prüft, dass ein Fehlerabschluss die ID des betroffenen Versuchs festhält.
 def test_failed_analysis_saves_attempt_id(tmp_path):
     db_path = tmp_path / "failed_analysis.sqlite"
+    migrate_database(db_path)
     create_recording(
         db_path=db_path,
         recording_id="recording-456",

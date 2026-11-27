@@ -1,3 +1,5 @@
+// Deklariert die Windows-Hilfsfunktionen für Konsole, Startargumente und Textkodierung.
+
 #ifndef RUNNER_UTILS_H_
 #define RUNNER_UTILS_H_
 

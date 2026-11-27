@@ -1,84 +1,11 @@
+# Verwaltet Metadaten und Kontext der Aufnahmen.
+
 
 import sqlite3
 
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
-
-
-# Beim ersten Start entstehen die Tabellen. Bei einer vorhandenen Datenbank
-# ergänzt dieselbe Funktion die Spalten, die ältere Silvanus-Versionen noch nicht kannten.
-def initialize_database(db_path: Path) -> None:
-    """Erstellt die Datenbanktabelle, falls sie nicht existiert."""
-
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-
-    with closing(sqlite3.connect(db_path)) as connection:
-        connection.execute("""
-            CREATE TABLE IF NOT EXISTS recordings (
-                id TEXT PRIMARY KEY,
-                filename TEXT NOT NULL,
-                file_path TEXT NOT NULL,
-                status TEXT NOT NULL,
-                uploaded_at TEXT NOT NULL
-            )
-        """)
-
-        # Prüfen, welche Spalten bereits existieren
-        columns = {
-            row[1]
-            for row in connection.execute(
-                "PRAGMA table_info(recordings)"
-            )
-        }
-
-        # Bestehende Datenbanken bei Bedarf erweitern
-        if "last_successful_analysis_at" not in columns:
-            connection.execute(
-                """
-                ALTER TABLE recordings
-                ADD COLUMN last_successful_analysis_at TEXT
-                """
-            )
-
-
-        # Kennung des zuletzt abgeschlossenen
-        # Analyseversuchs ergänzen.
-        if "last_completed_analysis_attempt_id" not in columns:
-            connection.execute(
-                """
-                ALTER TABLE recordings
-                ADD COLUMN last_completed_analysis_attempt_id TEXT
-                """
-            )
-    
-        # Bestehende Aufnahmen behalten NULL für bisher nicht erfasste Metadaten.
-        for column in (
-            "current_analysis_attempt_id", "analysis_queued_at", "analysis_provenance",
-            "recorded_at", "location",
-        ):
-            if column not in columns:
-                connection.execute(
-                    f"ALTER TABLE recordings ADD COLUMN {column} TEXT"
-                )
-
-        connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS detections (
-                id TEXT PRIMARY KEY,
-                recording_id TEXT NOT NULL,
-                species_name TEXT NOT NULL,
-                start_seconds REAL NOT NULL,
-                end_seconds REAL NOT NULL,
-                confidence REAL NOT NULL,
-
-                FOREIGN KEY (recording_id)
-                    REFERENCES recordings(id)
-            )
-            """
-        )
-
-        connection.commit()
 
 
 def create_recording(
@@ -91,8 +18,6 @@ def create_recording(
     location: str | None = None,
 ) -> None:
     """Speichert die Metadaten einer Aufnahme."""
-
-    initialize_database(db_path)
 
     uploaded_at = datetime.now(timezone.utc).isoformat()
 
@@ -122,8 +47,6 @@ def get_recording(
 ) -> dict | None:
     """Lädt eine Aufnahme anhand ihrer ID."""
 
-    initialize_database(db_path)
-
     with closing(sqlite3.connect(db_path)) as connection:
         connection.row_factory = sqlite3.Row
 
@@ -140,7 +63,6 @@ def get_recording(
 # Bei einer Teiländerung entscheidet pro Feld seine Anwesenheit in changes, ob SQLite es überschreibt.
 def update_recording_context(db_path: Path, recording_id: str, changes: dict) -> bool:
     """Aktualisiert nur mitgesendete Beobachtungsdaten in einer Transaktion."""
-    initialize_database(db_path)
     with closing(sqlite3.connect(db_path)) as connection:
         cursor = connection.execute(
             """
@@ -158,8 +80,6 @@ def update_recording_context(db_path: Path, recording_id: str, changes: dict) ->
     
 def list_recordings(db_path: Path) -> list[dict]:
     """Lädt alle Aufnahmen aus der Datenbank."""
-
-    initialize_database(db_path)
 
     with closing(sqlite3.connect(db_path)) as connection:
         connection.row_factory = sqlite3.Row

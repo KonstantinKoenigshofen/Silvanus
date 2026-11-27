@@ -1,23 +1,29 @@
+// Bietet den Dialog zum Bearbeiten von Aufnahmezeit und Ort.
+
 import 'package:flutter/material.dart';
 
 import '../models/recording.dart';
 import '../services/api_request.dart';
 import '../services/recordings_api.dart';
 
+/// Zeigt ein Formular für Aufnahmezeit und Ort einer vorhandenen Aufnahme.
 class RecordingContextDialog extends StatefulWidget {
   final Recording recording;
   final Future<void> Function(Map<String, String?> changes) onSave;
 
+  /// Übernimmt die Aufnahme und die Funktion zum Speichern ihrer geänderten Kontextdaten.
   const RecordingContextDialog({
     super.key,
     required this.recording,
     required this.onSave,
   });
 
+  /// Erzeugt den Formularzustand für Aufnahmezeit, Ort und Rückmeldung beim Speichern.
   @override
   State<RecordingContextDialog> createState() => _RecordingContextDialogState();
 }
 
+/// Verwaltet Eingaben, Speichervorgang und Rückmeldungen des Formulars.
 class _RecordingContextDialogState extends State<RecordingContextDialog> {
   late final _time = TextEditingController(
     text: widget.recording.recordedAt?.replaceFirst('T', ' '),
@@ -26,6 +32,7 @@ class _RecordingContextDialogState extends State<RecordingContextDialog> {
   bool _saving = false;
   String? _error;
 
+  /// Gibt die beiden Textcontroller des Dialogs frei.
   @override
   void dispose() {
     _time.dispose();
@@ -33,6 +40,7 @@ class _RecordingContextDialogState extends State<RecordingContextDialog> {
     super.dispose();
   }
 
+  /// Ermittelt geänderte Felder, übergibt sie zum Speichern und zeigt etwaige Fehler im Dialog.
   Future<void> _save() async {
     if (_saving) return;
     final time = _time.text.trim().replaceFirst(' ', 'T');
@@ -70,6 +78,7 @@ class _RecordingContextDialogState extends State<RecordingContextDialog> {
     }
   }
 
+  /// Baut das Formular mit Eingabefeldern sowie Speichern- und Abbruchaktion auf.
   @override
   Widget build(BuildContext context) {
     return PopScope(

@@ -1,3 +1,5 @@
+# Prüft Modellwiederverwendung, parallelen Zugriff und erneutes Laden nach Fehlern.
+
 
 import pytest
 from unittest.mock import Mock
@@ -11,6 +13,7 @@ from threading import Event, Lock
 
 
 
+# Prüft, dass mehrere Zugriffe dieselbe geladene Modellinstanz verwenden.
 def test_model_is_loaded_only_once():
     # Arrange: Ein simuliertes Modell
     fake_model = Mock()
@@ -36,6 +39,7 @@ def test_model_is_loaded_only_once():
 
 
 
+# Prüft, dass nach einem Ladefehler ein weiterer Ladeversuch möglich ist.
 def test_failed_model_loading_can_be_retried():
     # Arrange: Simuliertes Modell
     fake_model = Mock()
@@ -86,6 +90,8 @@ def test_model_loaded_once_with_concurrent_requests():
     call_count = 0
     count_lock = Lock()
 
+    # Hält den ersten Ladevorgang gezielt offen, damit ein zweiter Thread gleichzeitig zugreifen
+    # kann.
     def loader():
         nonlocal call_count
 
@@ -106,6 +112,7 @@ def test_model_loaded_once_with_concurrent_requests():
 
     provider = BirdNETModelProvider(loader=loader)
 
+    # Fordert das Modell aus einem zweiten Thread an, während der erste es noch lädt.
     def second_request():
         second_request_started.set()
         return provider.get_model()

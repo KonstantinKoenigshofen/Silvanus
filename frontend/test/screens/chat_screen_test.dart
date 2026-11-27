@@ -1,3 +1,6 @@
+// Prüft Frageeingabe, Beispielfragen und Darstellung von Antworten und Fehlern
+// im Chat.
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -12,19 +15,25 @@ import 'package:frontend/theme/silvanus_theme.dart';
 final _question = find.byKey(const ValueKey('chat-question'));
 final _send = find.byKey(const ValueKey('chat-send'));
 
+// Erzeugt eine Chatantwort mit dem für die Anzeige oder Controllerprüfung vorgegebenen Text.
 ChatResponse _reply(String answer) =>
     ChatResponse.fromJson({'answer': answer, 'sources': <Object>[]});
 
+/// Erkennt unerwartete Netzwerkaufrufe und beobachtet, wann der Testclient
+/// geschlossen wird.
 class _Client extends http.BaseClient {
   int sends = 0;
   int closes = 0;
 
+  // Meldet einen unerwarteten HTTP-Aufruf, damit der Test keine echte Netzwerkverbindung
+  // verwendet.
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) {
     sends++;
     throw StateError('Unerwarteter echter HTTP-Aufruf');
   }
 
+  // Zählt das Schließen des Clients, damit der Test seine Lebensdauer überprüfen kann.
   @override
   void close() {
     closes++;
@@ -32,13 +41,16 @@ class _Client extends http.BaseClient {
   }
 }
 
+/// Simuliert Chatantworten, deren Zeitpunkt und Inhalt der Widget-Test steuert.
 class _Api extends ChatApi {
   final questions = <String>[];
   final replies = <Completer<ChatResponse>>[];
 
+  // Verbindet die kontrollierbare Chat-API des Bildschirmtests mit dem Testclient.
   _Api(_Client client)
     : super(client: client, baseUrl: Uri.parse('http://testserver'));
 
+  // Zeichnet die Frage auf und lässt den Test die Antwort oder den Fehler bestimmen.
   @override
   Future<ChatResponse> ask(String question) {
     questions.add(question);
@@ -48,11 +60,13 @@ class _Api extends ChatApi {
   }
 }
 
+// Lässt Flutter anstehende Widget-Aktualisierungen und asynchrone Rückmeldungen verarbeiten.
 Future<void> _flush(WidgetTester tester) async {
   await tester.pump();
   await tester.pump();
 }
 
+// Zeigt die Chatansicht mit der vorgesehenen API und den Testvorgaben für ihr Layout an.
 Future<void> _mount(
   WidgetTester tester,
   ChatApi? api, {
@@ -81,15 +95,18 @@ Future<void> _mount(
   await _flush(tester);
 }
 
+// Liest den aktuell sichtbaren Entwurf aus dem Fragefeld.
 String _draft(WidgetTester tester) =>
     tester.widget<TextField>(_question).controller!.text;
 
+// Tippt die angegebene Frage ein und löst ihre Übermittlung aus.
 Future<void> _submit(WidgetTester tester, String question) async {
   await tester.enterText(_question, question);
   await tester.tap(_send);
   await _flush(tester);
 }
 
+// Entfernt den Chatbildschirm und räumt ausstehende Antworten und Testressourcen auf.
 Future<void> _dispose(WidgetTester tester, _Api api, _Client client) async {
   await tester.pumpWidget(const SizedBox());
   for (final reply in api.replies) {

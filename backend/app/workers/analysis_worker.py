@@ -1,3 +1,5 @@
+# Verbindet die BirdNET-Analyse mit der Fortschritts- und Ergebnisablage in SQLite.
+
 from pathlib import Path
 
 from app.repositories.analysis_job_repository import (
@@ -7,7 +9,10 @@ from app.repositories.analysis_job_repository import (
 from app.repositories.analysis_repository import complete_recording_analysis
 
 
+# Übernimmt einen gespeicherten Versuch, führt die Analyse aus und verbucht ihren
+# Abschluss in SQLite.
 class AnalysisWorker:
+    # Verbindet die Audioanalyse mit der Datenbank, in der ihr Fortschritt festgehalten wird.
     def __init__(self, analysis_service, db_path: Path):
         self.analysis_service = analysis_service
         self.db_path = db_path

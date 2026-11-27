@@ -1,63 +1,30 @@
-from uuid import uuid4
+# Stellt die HTTP-Endpunkte für Analyseaufträge und gespeicherte Erkennungen bereit.
+
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel
 
 from app import config
-from app.repositories.analysis_job_repository import cancel_queued_analysis, request_recording_analysis
+from app.analysis_result import AudioDetection, is_blank_species_name
 from app.repositories.analysis_repository import get_recording_analysis_snapshot
-from app.repositories.recording_repository import get_recording as find_recording
+from app.services.recordings.analysis_request_service import (
+    AnalysisQueueUnavailable,
+    AnalysisRecordingNotFound,
+    AnalysisRequestConflict,
+    request_analysis,
+)
 
 
 router = APIRouter(prefix="/recordings", tags=["Analysen"])
 
 
-# Upload und manueller Analysestart benutzen denselben Weg von SQLite zur Queue.
-def enqueue_recording_analysis(
-    request: Request,
-    recording_id: str,
-    *,
-    reanalyze: bool = False,
-) -> str:
-    """Speichert einen Auftrag und benachrichtigt danach die RAM-Queue."""
-    analysis_queue = getattr(request.app.state, "analysis_queue", None)
-    if analysis_queue is None:
-        raise HTTPException(status_code=503, detail="Analysewarteschlange nicht verfügbar")
-
-    # Eine Aufnahme behält ihre ID. Jeder Analyseversuch bekommt eine eigene, damit
-    # ein verspätetes Ergebnis eindeutig seinem Auftrag zugeordnet werden kann.
-    analysis_attempt_id = str(uuid4())
-    previous_status = request_recording_analysis(
-        config.DB_PATH,
-        recording_id,
-        analysis_attempt_id,
-        reanalyze=reanalyze,
-    )
-    if previous_status is None:
-        raise HTTPException(status_code=409, detail="Analyse im aktuellen Status nicht erlaubt")
-
-    # Der Auftrag steht bereits in SQLite. Scheitert die Übergabe an den Worker,
-    # stellt cancel_queued_analysis den vorherigen Status dieses Versuchs wieder her.
-    try:
-        accepted = analysis_queue.submit(
-            recording_id,
-            analysis_attempt_id=analysis_attempt_id,
-        )
-    except RuntimeError as exc:
-        cancel_queued_analysis(config.DB_PATH, recording_id, analysis_attempt_id, previous_status)
-        raise HTTPException(
-            status_code=503, detail="Analysewarteschlange nicht verfügbar"
-        ) from exc
-    if not accepted:
-        cancel_queued_analysis(config.DB_PATH, recording_id, analysis_attempt_id, previous_status)
-        raise HTTPException(status_code=409, detail="Analyseauftrag bereits eingereiht")
-    return analysis_attempt_id
-
-
+# Validiert die Option für einen erneuten Analyseversuch in der Startanfrage.
 class AnalyzeRecordingRequest(BaseModel):
     reanalyze: bool = False
 
 
+# Übersetzt den angeforderten Erst- oder Wiederholungsversuch in eine HTTP-Antwort.
 @router.post(
     "/{recording_id}/analyze",
     status_code=status.HTTP_202_ACCEPTED,
@@ -67,37 +34,22 @@ def start_recording_analysis(
     payload: AnalyzeRecordingRequest,
     request: Request,
 ):
-    # 1. Prüfen, ob die Aufnahme existiert
-    recording = find_recording(config.DB_PATH, recording_id)
-
-    if recording is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Aufnahme nicht gefunden",
+    try:
+        analysis_attempt_id = request_analysis(
+            config.DB_PATH,
+            getattr(request.app.state, "analysis_queue", None),
+            recording_id,
+            reanalyze=payload.reanalyze,
         )
-
-    # 2. Prüfen, ob die Analyse erlaubt ist
-    current_status = recording["status"]
-
-    if payload.reanalyze:
-        allowed = current_status == "failed"
-    else:
-        allowed = current_status == "uploaded"
-
-    if not allowed:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                f"Analyse im Status '{current_status}' "
-                "nicht erlaubt"
-            ),
-        )
-
-    analysis_attempt_id = enqueue_recording_analysis(
-        request,
-        recording_id,
-        reanalyze=payload.reanalyze,
-    )
+    except AnalysisRecordingNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AnalysisRequestConflict as exc:
+        detail = str(exc)
+        if exc.recording_status is not None:
+            detail = f"Analyse im Status '{exc.recording_status}' nicht erlaubt"
+        raise HTTPException(status_code=409, detail=detail) from exc
+    except AnalysisQueueUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     # HTTP 202 bestätigt die Annahme. Den Fortschritt liest das Frontend in späteren Anfragen.
     return {
@@ -107,7 +59,16 @@ def start_recording_analysis(
     }
 
 
-@router.get("/{recording_id}/detections")
+class AnalysisResultsResponse(BaseModel):
+    recording_id: str
+    status: str
+    last_successful_analysis_at: str | None
+    analysis_provenance: dict | None
+    results_state: Literal["none", "current", "previous"]
+    detections: list[AudioDetection]
+
+
+@router.get("/{recording_id}/detections", response_model=AnalysisResultsResponse)
 def get_recording_detections(recording_id: str):
     """Liefert einen konsistenten Analyse-Snapshot."""
 
@@ -121,6 +82,20 @@ def get_recording_detections(recording_id: str):
         raise HTTPException(
             status_code=404,
             detail="Aufnahme nicht gefunden",
+        )
+
+    detections = snapshot["detections"]
+    if any(is_blank_species_name(detection["species_name"]) for detection in detections):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "invalid_stored_detection",
+                "recording_id": recording_id,
+                "message": (
+                    "In den gespeicherten Analyseergebnissen fehlt bei "
+                    "mindestens einem Treffer der Artname."
+                ),
+            },
         )
 
     # Ein früherer Erfolg kann auch null Treffer enthalten. Der Zeitpunkt zeigt,
@@ -143,5 +118,5 @@ def get_recording_detections(recording_id: str):
         "last_successful_analysis_at": successful_at,
         "analysis_provenance": snapshot["analysis_provenance"],
         "results_state": results_state,
-        "detections": snapshot["detections"],
+        "detections": detections,
     }

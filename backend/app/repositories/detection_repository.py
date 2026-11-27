@@ -1,3 +1,5 @@
+# Speichert, ersetzt und liest die einzelnen BirdNET-Erkennungen zu einer Aufnahme.
+
 
 import sqlite3
 from pathlib import Path

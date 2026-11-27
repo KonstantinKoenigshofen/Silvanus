@@ -1,3 +1,6 @@
+// Prüft, welcher Analysestart für welchen Aufnahmestatus in der Datenansicht
+// angeboten wird.
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -8,6 +11,7 @@ import 'package:frontend/screens/recordings_screen.dart';
 import 'package:frontend/services/analysis_api.dart';
 import 'package:frontend/services/recordings_api.dart';
 
+// Verpackt die vorgegebenen Daten als JSON-Antwort des simulierten HTTP-Servers.
 http.Response _json(Object body, [int status = 200]) => http.Response(
   jsonEncode(body),
   status,

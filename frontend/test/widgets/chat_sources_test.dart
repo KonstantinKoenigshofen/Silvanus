@@ -1,3 +1,6 @@
+// Prüft aufklappbare Quellenkarten und die sichtbaren Angaben der verschiedenen
+// Quellentypen.
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -5,6 +8,7 @@ import 'package:frontend/models/chat_response.dart';
 import 'package:frontend/theme/silvanus_theme.dart';
 import 'package:frontend/widgets/chat_sources.dart';
 
+// Erstellt eine Quellenübersicht über die für den Chat-Test gelesenen Aufnahmen.
 ChatSource _overview({bool hasMore = true, int total = 7}) =>
     ChatSource.fromJson(<String, dynamic>{
       'source_id': 'S1',
@@ -18,6 +22,7 @@ ChatSource _overview({bool hasMore = true, int total = 7}) =>
       },
     });
 
+// Baut eine zitierbare Aufnahme mit einstellbarem Status und optionalen Trefferzählungen.
 ChatSource _recording({
   String id = 'S2',
   String filename = 'Bach – Frühjahr.wav',
@@ -44,6 +49,7 @@ ChatSource _recording({
   },
 });
 
+// Erzeugt einen Beispieltreffer mit Art, Zeitfenster und Konfidenz.
 ChatSource _detection({
   String id = 'S3',
   String filename = 'Bach – Frühjahr.wav',
@@ -64,6 +70,7 @@ ChatSource _detection({
   },
 });
 
+// Zeigt das Quellen-Widget bei der vorgegebenen Fensterbreite und Schriftgröße an.
 Future<void> _mount(
   WidgetTester tester,
   Widget child, {
@@ -94,6 +101,7 @@ Future<void> _mount(
   await tester.pumpAndSettle();
 }
 
+// Öffnet die Quellenliste des ausgewählten Chat-Eintrags in der Testansicht.
 Future<void> _expand(WidgetTester tester, int exchangeId) async {
   final group = find.byKey(ValueKey('chat-sources-$exchangeId'));
   expect(group, findsOneWidget);

@@ -1,11 +1,15 @@
+// Bindet das Silvanus-Wortbildlogo in den gemeinsamen Kopfbereich der App ein.
+
 import 'package:flutter/material.dart';
 
 /// Wortbildlogo im Kopfbereich der App.
 class AppBrand extends StatelessWidget {
   static const logoAsset = 'assets/branding/silvanus_logo.png';
 
+  /// Erstellt das Logo-Widget für den gemeinsamen Kopfbereich.
   const AppBrand({super.key});
 
+  /// Zeigt das Silvanus-Logo und bei einem Bildfehler seine Ersatzdarstellung.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);

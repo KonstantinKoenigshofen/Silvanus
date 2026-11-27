@@ -1,3 +1,6 @@
+# Speichert Analyseaufträge in SQLite und verwaltet ihre Statuswechsel und
+# Wiederaufnahme.
+
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone

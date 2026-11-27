@@ -12,10 +12,13 @@ import pytest
 
 from app import config, main
 from app.repositories.recording_repository import create_recording, get_recording
+from app.repositories.schema_migrations import migrate_database
 from app.services.recordings.recording_analysis_service import RecordingAnalysisService
 from app.services.recordings.recording_deletion_service import delete_recording
 
 
+# Erzeugt Audiodaten für einen WAV-Upload, der sich nach einem Ordnerumzug wiederfinden lassen
+# soll.
 def wav_bytes():
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as audio:
@@ -41,6 +44,8 @@ def test_new_upload_stores_only_the_managed_filename(monkeypatch):
     assert (config.UPLOAD_DIR / row["file_path"]).read_bytes() == wav_bytes()
 
 
+# Prüft, dass der kopierte Bestand seine eigene WAV verwendet und die alte Kopie unberührt
+# bleibt.
 @pytest.mark.parametrize("legacy_path", [False, True])
 def test_copied_data_uses_new_audio_and_leaves_old_copy_untouched(tmp_path, monkeypatch, legacy_path):
     old = tmp_path / "old" / "data"
@@ -48,6 +53,7 @@ def test_copied_data_uses_new_audio_and_leaves_old_copy_untouched(tmp_path, monk
     audio.parent.mkdir(parents=True)
     audio.write_bytes(wav_bytes())
     db = old / "silvanus.db"
+    migrate_database(db)
     create_recording(db, "r1", "forest.wav", audio if legacy_path else Path("r1.wav"))
     with closing(sqlite3.connect(db)) as connection:
         connection.execute("UPDATE recordings SET status='queued', current_analysis_attempt_id='attempt-1', analysis_queued_at='2026-01-01'")
@@ -80,12 +86,14 @@ def test_copied_data_uses_new_audio_and_leaves_old_copy_untouched(tmp_path, monk
     assert db.read_bytes() == old_db
 
 
+# Prüft das Wiederherstellen einer unterbrochenen Löschung im umgezogenen Datenordner.
 def test_startup_recovers_staged_deletion_after_directory_move(tmp_path, monkeypatch):
     old = tmp_path / "old" / "data"
     audio = old / "recordings" / "r1.wav"
     audio.parent.mkdir(parents=True)
     stage = audio.with_name(".silvanus-delete-r1.wav")
     stage.write_bytes(wav_bytes())
+    migrate_database(old / "silvanus.db")
     create_recording(old / "silvanus.db", "r1", "forest.wav", audio)
     relocated = tmp_path / "new" / "data"
     shutil.copytree(old, relocated)

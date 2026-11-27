@@ -1,3 +1,5 @@
+// Baut die Oberfläche für Chatfragen, Verlauf und Quellenhinweise auf.
+
 import 'package:flutter/material.dart';
 
 import '../controllers/chat_controller.dart';
@@ -5,15 +7,19 @@ import '../services/chat_api.dart';
 import '../theme/silvanus_theme.dart';
 import '../widgets/chat_exchange_card.dart';
 
+/// Zeigt den Analysechat mit Frageeingabe, Beispielen und sichtbarem Verlauf.
 class AnalysisChatScreen extends StatefulWidget {
   final ChatApi? api;
 
+  /// Erstellt die Chatansicht mit ihrem optionalen Zugang zur Backend-API.
   const AnalysisChatScreen({super.key, this.api});
 
+  /// Erzeugt den Zustand für Eingabefeld, Verlauf und Scrollposition des Chats.
   @override
   State<AnalysisChatScreen> createState() => _AnalysisChatScreenState();
 }
 
+/// Verbindet den Chat-Controller mit Entwurf, Eingabefokus und Scrollposition.
 class _AnalysisChatScreenState extends State<AnalysisChatScreen> {
   final _draft = TextEditingController();
   final _focus = FocusNode();
@@ -23,6 +29,7 @@ class _AnalysisChatScreenState extends State<AnalysisChatScreen> {
   int _exchangeCount = 0;
   String _lastDraft = '';
 
+  /// Richtet beim Öffnen die Beobachtung des Entwurfs und den Chatcontroller ein.
   @override
   void initState() {
     super.initState();
@@ -30,6 +37,7 @@ class _AnalysisChatScreenState extends State<AnalysisChatScreen> {
     _attachController();
   }
 
+  /// Bindet den Chat an die neue API, wenn der übergeordnete Screen den Dienst austauscht.
   @override
   void didUpdateWidget(covariant AnalysisChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -39,6 +47,7 @@ class _AnalysisChatScreenState extends State<AnalysisChatScreen> {
     }
   }
 
+  /// Erstellt bei verfügbarer API den Controller und meldet die Ansicht als Listener an.
   void _attachController() {
     final api = widget.api;
     _exchangeCount = 0;
@@ -48,12 +57,14 @@ class _AnalysisChatScreenState extends State<AnalysisChatScreen> {
     _controller?.addListener(_chatChanged);
   }
 
+  /// Löst die Verbindung zum bisherigen Controller und gibt ihn frei.
   void _detachController() {
     _controller?.removeListener(_chatChanged);
     _controller?.dispose();
     _controller = null;
   }
 
+  /// Merkt Änderungen am Entwurf, damit eine späte Antwort neu getippten Text stehen lässt.
   void _draftChanged() {
     if (_lastDraft == _draft.text) return;
     _lastDraft = _draft.text;
@@ -61,6 +72,7 @@ class _AnalysisChatScreenState extends State<AnalysisChatScreen> {
     if (mounted) setState(() {});
   }
 
+  /// Aktualisiert den sichtbaren Verlauf und scrollt bei Bedarf zum neuesten Eintrag.
   void _chatChanged() {
     if (!mounted) return;
     final count = _controller!.exchanges.length;
@@ -79,6 +91,8 @@ class _AnalysisChatScreenState extends State<AnalysisChatScreen> {
     }
   }
 
+  /// Sendet den Entwurf und leert das Eingabefeld nach Erfolg, sofern der Text noch derselbe
+  /// ist.
   Future<void> _send() async {
     final controller = _controller;
     if (controller == null || controller.isSending) return;
@@ -90,12 +104,14 @@ class _AnalysisChatScreenState extends State<AnalysisChatScreen> {
     if (succeeded && revision == _draftRevision) _draft.clear();
   }
 
+  /// Übernimmt die Beispielfrage als bearbeitbaren Entwurf und fokussiert das Eingabefeld.
   void _useExample(String question) {
     _draft.text = question;
     _draft.selection = TextSelection.collapsed(offset: question.length);
     _focus.requestFocus();
   }
 
+  /// Entfernt Listener und gibt die Eingabe-, Fokus-, Scroll- und Chatressourcen frei.
   @override
   void dispose() {
     _detachController();
@@ -106,6 +122,7 @@ class _AnalysisChatScreenState extends State<AnalysisChatScreen> {
     super.dispose();
   }
 
+  /// Baut den Chatbereich passend zur Verfügbarkeit der API und zum bisherigen Verlauf auf.
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
@@ -161,6 +178,7 @@ class _AnalysisChatScreenState extends State<AnalysisChatScreen> {
     );
   }
 
+  /// Zeichnet die Überschrift und die Einführung des Chatbereichs.
   Widget _header(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return Padding(
@@ -187,6 +205,7 @@ class _AnalysisChatScreenState extends State<AnalysisChatScreen> {
     );
   }
 
+  /// Zeigt bei leerem Verlauf den Einstieg mit auswählbaren Beispielfragen.
   Widget _welcome(BuildContext context) => Card(
     child: Padding(
       padding: const EdgeInsets.all(24),
@@ -240,6 +259,7 @@ class _AnalysisChatScreenState extends State<AnalysisChatScreen> {
     ),
   );
 
+  /// Baut das Fragefeld mit Sendeaktion und den Hinweisen zur Eingabe auf.
   Widget _composer(BuildContext context, ChatController controller) {
     final count = _draft.text.runes.length;
     final errorColor = Theme.of(context).colorScheme.error;
@@ -301,9 +321,12 @@ class _AnalysisChatScreenState extends State<AnalysisChatScreen> {
   }
 }
 
+/// Zeigt einen Hinweis an, wenn der Ansicht keine Chat-API zur Verfügung steht.
 class _UnavailableChat extends StatelessWidget {
+  /// Erstellt den Platzhalter für einen Chat ohne angeschlossene API.
   const _UnavailableChat();
 
+  /// Zeigt den Hinweis zur fehlenden Chat-Anbindung an.
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;

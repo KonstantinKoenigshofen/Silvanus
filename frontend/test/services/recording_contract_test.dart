@@ -1,3 +1,6 @@
+// Prüft, welche Aufnahme- und Uploadfelder das Frontend aus den
+// Backend-Antworten übernimmt.
+
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +16,8 @@ http.Response _json(Object? data, [int status = 200]) => http.Response.bytes(
   headers: {'content-type': 'application/json'},
 );
 
+// Spielt einen Listenabruf mit vorgegebener HTTP-Antwort durch und gibt die gelesenen Daten
+// zurück.
 Future<List<dynamic>> _getResponse(http.Response response) async {
   var requests = 0;
   final client = MockClient((request) async {
@@ -30,8 +35,10 @@ Future<List<dynamic>> _getResponse(http.Response response) async {
   }
 }
 
+// Lässt den Aufnahmedienst die vorgegebenen Beispieldaten als Listenantwort einlesen.
 Future<List<dynamic>> _get(Object? data) => _getResponse(_json(data));
 
+// Spielt einen Datei-Upload mit der vorgegebenen HTTP-Rückmeldung durch.
 Future<dynamic> _uploadResponse(http.Response response) async {
   var requests = 0;
   final client = MockClient((request) async {
@@ -55,8 +62,10 @@ Future<dynamic> _uploadResponse(http.Response response) async {
   }
 }
 
+// Lässt den Uploadcode die vorgegebenen Daten als erfolgreiche Serverantwort einlesen.
 Future<dynamic> _upload(Object? data) => _uploadResponse(_json(data, 201));
 
+// Prüft den Enum-Typ und liest seinen Namen für den Vergleich im Test.
 String _enumName(Object? value) {
   expect(value, isA<Enum>());
   return (value as Enum).name;
@@ -236,6 +245,7 @@ void main() {
   test(
     'meldet ungültiges JSON an beiden Parsergrenzen als FormatException',
     () async {
+      // Erzeugt eine fehlerhafte JSON-Antwort mit dem zu prüfenden HTTP-Status.
       http.Response invalidJson(int status) => http.Response.bytes(
         utf8.encode('{ kein gültiges JSON'),
         status,

@@ -1,3 +1,6 @@
+// Prüft Anfrageformat, Eingabegrenzen und Fehlerbehandlung der Chat-API im
+// Frontend.
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -9,6 +12,7 @@ import 'package:frontend/models/chat_response.dart';
 import 'package:frontend/services/api_request.dart';
 import 'package:frontend/services/chat_api.dart';
 
+// Verpackt einen vorgegebenen Chattext als HTTP-Antwort des simulierten Backends.
 http.Response _answer([String text = 'Es sind Aufnahmen gespeichert.']) {
   return http.Response.bytes(
     utf8.encode(jsonEncode({'answer': text, 'sources': []})),
@@ -17,6 +21,7 @@ http.Response _answer([String text = 'Es sind Aufnahmen gespeichert.']) {
   );
 }
 
+// Verbindet den zu prüfenden API-Dienst mit dem simulierten HTTP-Client.
 ChatApi _api(http.Client client, {Duration? timeout}) {
   final baseUrl = Uri.parse('http://localhost:8123/unused-prefix/');
   return timeout == null
@@ -24,11 +29,14 @@ ChatApi _api(http.Client client, {Duration? timeout}) {
       : ChatApi(client: client, baseUrl: baseUrl, requestTimeout: timeout);
 }
 
+/// Erfasst den Abschluss eines Future samt Wert oder Fehler für
+/// Zeitlimitprüfungen.
 class _Outcome<T> {
   bool completed = false;
   T? value;
   Object? error;
 
+  // Beobachtet den Future und merkt sich Abschluss, Wert oder Fehler für die Zeitlimitprüfung.
   _Outcome(Future<T> future) {
     unawaited(
       future.then<void>(
@@ -45,11 +53,15 @@ class _Outcome<T> {
   }
 }
 
+/// Macht für Zeitlimitprüfungen sichtbar, ob der gemeinsame HTTP-Client
+/// geschlossen wird.
 class _TrackingClient extends MockClient {
   bool isClosed = false;
 
+  // Leitet Anfragen an den vorgegebenen Testhandler weiter und macht den Client beobachtbar.
   _TrackingClient(super.handler);
 
+  // Vermerkt, dass der gemeinsame Client geschlossen wurde, und gibt ihn frei.
   @override
   void close() {
     isClosed = true;

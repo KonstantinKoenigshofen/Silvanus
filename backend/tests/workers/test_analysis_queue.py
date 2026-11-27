@@ -1,3 +1,5 @@
+# Prüft Auftragsreihenfolge, Duplikatsperre und Herunterfahren des Hintergrundthreads.
+
 
 import pytest
 from threading import Event, Thread, get_ident
@@ -6,6 +8,7 @@ from unittest.mock import Mock
 from app.workers.analysis_queue import AnalysisQueue
 
 
+# Prüft anhand der Thread-ID, dass eingereichte Aufnahmen im Hintergrund bearbeitet werden.
 def test_queue_processes_recording_in_background():
     # Arrange
     # Das Event meldet dem Test, dass der Worker gelaufen ist. Die Thread-ID zeigt
@@ -18,6 +21,7 @@ def test_queue_processes_recording_in_background():
     # Hier merken wir uns den ausführenden Thread
     processing_thread_ids = []
 
+    # Merkt sich den ausführenden Thread und signalisiert dem Test den Beginn der Bearbeitung.
     def fake_processing(recording_id, *, analysis_attempt_id):
         processing_thread_ids.append(get_ident())
         processed.set()
@@ -53,6 +57,7 @@ def test_queue_processes_recording_in_background():
 
 
 
+# Prüft die Bearbeitung mehrerer Aufnahmen in der Reihenfolge ihrer Einreichung.
 def test_queue_processes_multiple_recordings_in_fifo_order():
     # Arrange
     first_started = Event()
@@ -61,6 +66,7 @@ def test_queue_processes_multiple_recordings_in_fifo_order():
     processed = []
     all_processed = Event()
 
+    # Zeichnet die Reihenfolge der bearbeiteten Aufträge für den FIFO-Vergleich auf.
     def fake_processing(recording_id, *, analysis_attempt_id):
         # Ersten Auftrag absichtlich blockieren
         if recording_id == "recording-a":
@@ -114,6 +120,7 @@ def test_queue_processes_multiple_recordings_in_fifo_order():
 
 
 
+# Prüft die Ablehnung eines zweiten Auftrags für eine bereits vorgemerkte Aufnahme.
 def test_queue_rejects_duplicate_recordings():
     # Arrange
     first_started = Event()
@@ -122,6 +129,7 @@ def test_queue_rejects_duplicate_recordings():
     processed = []
     all_processed = Event()
 
+    # Hält den ersten Auftrag aktiv, damit der Test eine zweite Einreichung versuchen kann.
     def fake_processing(recording_id, *, analysis_attempt_id):
         if recording_id == "recording-a":
             first_started.set()
@@ -177,6 +185,7 @@ def test_queue_rejects_duplicate_recordings():
 
 
 
+# Prüft, dass die Warteschlange nach einem Fehler mit dem nächsten Auftrag fortfährt.
 def test_queue_continues_after_processing_error():
     # Arrange
     first_started = Event()
@@ -185,6 +194,8 @@ def test_queue_continues_after_processing_error():
 
     processed = []
 
+    # Simuliert einen fehlerhaften Auftrag und macht die spätere Bearbeitung weiterer Aufträge
+    # sichtbar.
     def fake_processing(recording_id, *, analysis_attempt_id):
         processed.append(recording_id)
 
@@ -237,12 +248,14 @@ def test_queue_continues_after_processing_error():
 
 
 
+# Prüft, dass die Queue während des Herunterfahrens keine neuen Aufgaben annimmt.
 def test_queue_rejects_submissions_during_shutdown(monkeypatch):
     # Arrange
     processing_started = Event()
     release_processing = Event()
     shutdown_started = Event()
 
+    # Hält den Worker im aktiven Auftrag, während die Queue mit dem Herunterfahren beginnt.
     def fake_processing(recording_id, *, analysis_attempt_id):
         processing_started.set()
 
@@ -260,6 +273,7 @@ def test_queue_rejects_submissions_during_shutdown(monkeypatch):
     # Beobachten, wann das Stoppsignal eingereiht wird
     original_put = queue._tasks.put
 
+    # Meldet, wann das Stoppsignal in die Queue gestellt wurde.
     def observed_put(task):
         original_put(task)
 
@@ -305,11 +319,14 @@ def test_queue_rejects_submissions_during_shutdown(monkeypatch):
     worker.process_recording.assert_called_once_with('recording-a', analysis_attempt_id='attempt-a')
 
 
+# Prüft, dass ein laufender Auftrag während der Schonfrist enden kann und wartende
+# zurückbleiben.
 def test_queue_stop_finishes_current_job_during_grace_but_leaves_pending_jobs(monkeypatch):
     entered, release, stopping = Event(), Event(), Event()
     processed = []
     cancel = Mock()
 
+    # Synchronisiert den laufenden Auftrag mit dem Herunterfahren der Queue.
     def process(recording_id, **kwargs):
         entered.set()
         assert release.wait(5)
@@ -320,6 +337,7 @@ def test_queue_stop_finishes_current_job_during_grace_but_leaves_pending_jobs(mo
     queue = AnalysisQueue(worker, cancel=cancel, shutdown_grace_seconds=2)
     original_put = queue._tasks.put
 
+    # Beobachtet das Einreihen des Stoppsignals und gibt es an die echte Queue weiter.
     def put(task):
         original_put(task)
         if task is None:
@@ -346,6 +364,7 @@ def test_queue_stop_finishes_current_job_during_grace_but_leaves_pending_jobs(mo
         queue.stop()
 
 
+# Prüft, dass die Versuchskennung zusammen mit der Aufnahme-ID beim Worker ankommt.
 def test_queue_forwards_analysis_attempt_id_to_worker():
     finished = Event()
     worker = Mock()
@@ -360,6 +379,7 @@ def test_queue_forwards_analysis_attempt_id_to_worker():
     worker.process_recording.assert_called_once_with('recording-123', analysis_attempt_id='attempt-2')
 
 
+# Prüft die Zurückweisung eines Auftrags ohne verwendbare Versuchskennung.
 @pytest.mark.parametrize("attempt_id", ["", "   ", None])
 def test_queue_rejects_missing_attempt_id(attempt_id):
     queue = AnalysisQueue(Mock())

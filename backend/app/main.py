@@ -1,3 +1,5 @@
+# Erstellt die FastAPI-App, bindet Routen ein und steuert Start und Ende.
+
 import os
 from contextlib import asynccontextmanager
 
@@ -10,7 +12,7 @@ from app.api.health import router as health_router
 from app.api.recordings import router as recordings_router
 from app.repositories.analysis_job_repository import recover_analysis_jobs
 from app.repositories.recording_path_migration import migrate_recording_paths
-from app.repositories.recording_repository import initialize_database
+from app.repositories.schema_migrations import migrate_database
 from app.services.agent.agent_factory import create_agent_service
 from app.services.backend_lock import backend_instance_lock
 from app.services.birdnet.process_birdnet_service import ProcessBirdNETService
@@ -20,6 +22,7 @@ from app.workers.analysis_queue import AnalysisQueue
 from app.workers.analysis_worker import AnalysisWorker
 
 
+# Verbindet BirdNET, Aufnahmeverwaltung und Worker zu der Queue, die lifespan beim Serverstart in Betrieb nimmt.
 def create_analysis_queue() -> AnalysisQueue:
     """Isoliert die Inferenz; Status und Ergebnistransaktionen bleiben hier."""
     # Die Queue ruft den Worker auf. Der Worker sucht über den Analysedienst die
@@ -46,6 +49,8 @@ def create_analysis_queue() -> AnalysisQueue:
     )
 
 
+# Steuert Start und Ende des Backends. Vor dem ersten Request stellt die Funktion den
+# Datenbestand wieder her und startet die Queue. Beim Herunterfahren beendet sie den Worker.
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Bereitet gespeicherte Aufträge vor und verwaltet den Worker."""
@@ -56,7 +61,7 @@ async def lifespan(app: FastAPI):
     ):
         # Vor der ersten HTTP-Anfrage bereitet FastAPI die Datenbank vor. Nur diese
         # Backend-Instanz darf unterbrochene Löschungen und Analyseaufträge bearbeiten.
-        initialize_database(config.DB_PATH)
+        migrate_database(config.DB_PATH)
         migrate_recording_paths(config.DB_PATH, config.UPLOAD_DIR)
         recover_recording_deletions(config.DB_PATH, config.UPLOAD_DIR)
         queued_jobs = recover_analysis_jobs(config.DB_PATH)
@@ -83,6 +88,7 @@ async def lifespan(app: FastAPI):
                 app.state.analysis_queue = None
 
 
+# Erstellt für eine Chatfrage den Agenten mit Zugriff auf die konfigurierte Datenbank.
 def create_chat_agent_service():
     """Verwendet die aktuelle Datenbank und liest Gemini-Konfiguration erst bei Bedarf."""
     return create_agent_service(config.DB_PATH)

@@ -1,3 +1,6 @@
+// Prüft Bestandsanzeige, Tabellenspalten und Aufnahmeaktionen im
+// Desktop-Layout.
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -15,6 +18,7 @@ import 'package:frontend/widgets/recording_list_item.dart';
 const _localUploadTime = '2026-10-26T08:09:00';
 const _formattedUploadTime = '26.10.2026 · 08:09';
 
+// Erzeugt eine JSON-Aufnahme mit wählbaren Angaben für die Bestandsanzeige.
 Map<String, dynamic> _jsonRow(
   String id, {
   String status = 'done',
@@ -27,6 +31,7 @@ Map<String, dynamic> _jsonRow(
   'uploaded_at': uploadedAt,
 };
 
+// Wandelt eine Beispielzeile in das Recording-Objekt für die Desktopansicht um.
 Recording _recording(
   String id, {
   String status = 'done',
@@ -36,20 +41,24 @@ Recording _recording(
   _jsonRow(id, status: status, filename: filename, uploadedAt: uploadedAt),
 );
 
+// Verpackt die vorgegebenen Daten als JSON-Antwort des simulierten HTTP-Servers.
 http.Response _json(Object? body, [int status = 200]) => http.Response.bytes(
   utf8.encode(jsonEncode(body)),
   status,
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
 
+// Sucht einen Tooltip, der den vorgegebenen Text enthält.
 Finder _tooltipContaining(String value) => find.byWidgetPredicate((widget) {
   if (widget is! Tooltip) return false;
   final text = widget.message ?? widget.richMessage?.toPlainText() ?? '';
   return text.contains(value);
 });
 
+// Findet die beschriftete Aktion für die Prüfung ihrer Anzeige oder Bedienbarkeit.
 Finder _action(String label) => find.widgetWithText(OutlinedButton, label);
 
+// Legt die simulierte Fenstergröße für die Layoutprüfung fest.
 void _viewport(WidgetTester tester, double width, {double height = 1000}) {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, height);
@@ -57,12 +66,14 @@ void _viewport(WidgetTester tester, double width, {double height = 1000}) {
   addTearDown(tester.view.resetPhysicalSize);
 }
 
+// Lässt Flutter anstehende Widget-Aktualisierungen und asynchrone Rückmeldungen verarbeiten.
 Future<void> _flush(WidgetTester tester) async {
   await tester.pump();
   await tester.pump();
   await tester.pump();
 }
 
+// Baut eine Aufnahmezeile mit vorgegebenem Status und den zu prüfenden Aktionen.
 RecordingListItem _tile(
   Recording recording, {
   bool starting = false,
@@ -83,6 +94,7 @@ RecordingListItem _tile(
   onDelete: onDelete,
 );
 
+// Zeigt eine einzelne Aufnahmezeile bei der gewählten Breite und Schriftgröße zur Prüfung an.
 Future<void> _withItem(
   WidgetTester tester,
   RecordingListItem item,
@@ -111,6 +123,7 @@ Future<void> _withItem(
   }
 }
 
+// Baut die Aufnahmeansicht mit der simulierten API für den angegebenen Prüfabschnitt auf.
 Future<void> _withScreen(
   WidgetTester tester,
   http.Client client,

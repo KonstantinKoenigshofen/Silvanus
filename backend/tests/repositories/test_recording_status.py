@@ -1,3 +1,5 @@
+# Prüft zulässige Statuswechsel von Aufnahmen und die Migration ihrer Analysemetadaten.
+
 import sqlite3
 
 import pytest
@@ -13,11 +15,13 @@ from app.repositories.analysis_repository import complete_recording_analysis
 from app.repositories.recording_repository import (
     create_recording,
     get_recording,
-    initialize_database,
 )
+from app.repositories.schema_migrations import migrate_database
 
 
+# Legt eine Aufnahme mit einem vorgegebenen Status als Ausgangspunkt des Tests an.
 def insert_recording_with_status(db_path, recording_id, status):
+    migrate_database(db_path)
     create_recording(
         db_path=db_path,
         recording_id=recording_id,
@@ -66,6 +70,7 @@ def test_claim_queued_recording_changes_status_to_processing(tmp_path):
     assert recording["analysis_queued_at"] == queued["analysis_queued_at"]
 
 
+# Prüft, dass ein bereits übernommener Auftrag kein zweites Mal beansprucht werden kann.
 def test_recording_cannot_be_claimed_twice(tmp_path):
     db_path = tmp_path / "silvanus-test.db"
     insert_recording_with_status(db_path, "recording-123", "uploaded")
@@ -78,13 +83,15 @@ def test_recording_cannot_be_claimed_twice(tmp_path):
     assert get_recording(db_path, "recording-123")["status"] == "processing"
 
 
+# Prüft, dass die Übernahme einer unbekannten Aufnahme fehlschlägt.
 def test_claim_unknown_recording_returns_false(tmp_path):
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     assert claim_queued_analysis(db_path, "unknown-recording", "attempt-2") is False
 
 
+# Prüft den Statuswechsel beim erfolgreichen Abschließen einer laufenden Analyse.
 @pytest.mark.parametrize("final_status", ["done", "failed"])
 def test_finish_recording_analysis(tmp_path, final_status):
     db_path = tmp_path / "silvanus-test.db"
@@ -110,6 +117,7 @@ def test_finish_recording_analysis(tmp_path, final_status):
     assert recording["analysis_queued_at"] is None
 
 
+# Prüft, aus welchen Zuständen ein Versuch als fehlgeschlagen abgeschlossen werden darf.
 @pytest.mark.parametrize("initial_status", ["uploaded", "queued", "done", "failed"])
 def test_fail_rejects_invalid_status_transitions(tmp_path, initial_status):
     db_path = tmp_path / "silvanus-test.db"
@@ -123,6 +131,7 @@ def test_fail_rejects_invalid_status_transitions(tmp_path, initial_status):
     assert get_recording(db_path, "recording-123") == recording_before
 
 
+# Prüft, dass eine verspätete Fehlermeldung den neueren Versuch nicht beendet.
 def test_fail_rejects_stale_attempt(tmp_path):
     db_path = tmp_path / "silvanus-test.db"
     insert_recording_with_status(db_path, "recording-123", "processing")
@@ -135,13 +144,15 @@ def test_fail_rejects_stale_attempt(tmp_path):
     assert get_recording(db_path, "recording-123") == recording_before
 
 
+# Prüft den Rückgabewert eines Fehlerabschlusses für eine unbekannte Aufnahme.
 def test_fail_unknown_recording_returns_false(tmp_path):
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     assert fail_recording_analysis(db_path, "unknown-recording", "attempt-2") is False
 
 
+# Prüft den Übergang einer fehlgeschlagenen Aufnahme in einen neuen wartenden Versuch.
 @pytest.mark.parametrize("initial_status", ["failed"])
 def test_request_recording_for_reanalysis(tmp_path, initial_status):
     db_path = tmp_path / "silvanus-test.db"
@@ -163,6 +174,7 @@ def test_request_recording_for_reanalysis(tmp_path, initial_status):
     assert claim_queued_analysis(db_path, "recording-123", "attempt-2") is True
 
 
+# Prüft, dass eine Wiederholung aus einem unzulässigen Ausgangszustand abgewiesen wird.
 @pytest.mark.parametrize("initial_status", ["uploaded", "done", "queued", "processing"])
 def test_reanalysis_rejects_invalid_initial_status(tmp_path, initial_status):
     db_path = tmp_path / "silvanus-test.db"
@@ -176,6 +188,7 @@ def test_reanalysis_rejects_invalid_initial_status(tmp_path, initial_status):
     assert get_recording(db_path, "recording-123") == recording_before
 
 
+# Prüft, dass derselbe Folgeauftrag nicht zweimal angefordert werden kann.
 def test_reanalysis_cannot_be_requested_twice(tmp_path):
     db_path = tmp_path / "silvanus-test.db"
     insert_recording_with_status(db_path, "recording-123", "failed")
@@ -192,9 +205,10 @@ def test_reanalysis_cannot_be_requested_twice(tmp_path):
     assert recording["current_analysis_attempt_id"] == "attempt-2"
 
 
+# Prüft den Tabellenaufbau für die Metadaten eines Analyseversuchs.
 def test_recordings_have_analysis_metadata_columns(tmp_path):
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     with sqlite3.connect(db_path) as connection:
         columns = {
@@ -209,6 +223,7 @@ def test_recordings_have_analysis_metadata_columns(tmp_path):
     } <= columns
 
 
+# Prüft die Nachrüstung alter Aufnahmedatensätze beim Einrichten der Datenbank.
 def test_existing_recordings_are_migrated(tmp_path):
     db_path = tmp_path / "silvanus-test.db"
     with sqlite3.connect(db_path) as connection:
@@ -239,9 +254,9 @@ def test_existing_recordings_are_migrated(tmp_path):
             ),
         )
 
-    initialize_database(db_path)
+    migrate_database(db_path)
     # Wiederholter Start muss die Migration ebenfalls vertragen.
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     with sqlite3.connect(db_path) as connection:
         result = connection.execute(

@@ -1,3 +1,5 @@
+// Verbindet die Aufnahmenansicht und ihre Aktionen mit dem Controller.
+
 import 'package:flutter/material.dart';
 import 'dart:async';
 import '../controllers/recordings_controller.dart';
@@ -20,6 +22,7 @@ class RecordingsView extends StatefulWidget {
   final PickAudioFile? pickAudioFile;
   final AnalysisApi? analysisApi;
 
+  /// Übernimmt die Dienste und die Dateiauswahl für die Arbeit mit dem Aufnahmebestand.
   const RecordingsView({
     super.key,
     required this.api,
@@ -27,13 +30,17 @@ class RecordingsView extends StatefulWidget {
     this.analysisApi,
   });
 
+  /// Erzeugt den Zustand der Datenansicht, der den Aufnahmencontroller verwaltet.
   @override
   State<RecordingsView> createState() => _RecordingsViewState();
 }
 
+/// Bindet den Controller an die Datenansicht und öffnet Dialoge für ihre
+/// Aktionen.
 class _RecordingsViewState extends State<RecordingsView> {
   late final RecordingsController _recordingsController;
 
+  /// Bindet die View an den Controller und stößt den ersten Listenabruf an.
   @override
   void initState() {
     super.initState();
@@ -46,12 +53,14 @@ class _RecordingsViewState extends State<RecordingsView> {
     unawaited(_recordingsController.load());
   }
 
+  /// Veranlasst Flutter, Änderungen am Controller in der Aufnahmeansicht anzuzeigen.
   void _onRecordingsChanged() {
     // notifyListeners im Controller führt hierher. setState veranlasst Flutter, die
     // Ansicht mit der neuen Liste bzw. dem neuen Ladezustand aufzubauen.
     if (mounted) setState(() {});
   }
 
+  /// Entfernt die View als Listener und gibt ihren Controller frei.
   @override
   void dispose() {
     _recordingsController.removeListener(_onRecordingsChanged);
@@ -59,6 +68,7 @@ class _RecordingsViewState extends State<RecordingsView> {
     super.dispose();
   }
 
+  /// Öffnet den Dialog für Aufnahmezeit und Ort und aktualisiert die Liste nach dem Speichern.
   Future<void> _editRecordingContext(Recording recording) async {
     final saved = await showDialog<bool>(
       context: context,
@@ -72,6 +82,7 @@ class _RecordingsViewState extends State<RecordingsView> {
     if (saved == true && mounted) await _refreshRecordings();
   }
 
+  /// Fragt nach, ob die ausgewählte Aufnahme mit ihren Ergebnissen gelöscht werden soll.
   Future<bool?> _confirmDeleteRecording(Recording recording) async {
     if (!mounted) return false;
     return showDialog<bool>(
@@ -102,6 +113,7 @@ class _RecordingsViewState extends State<RecordingsView> {
     );
   }
 
+  /// Übergibt den Löschwunsch an den Controller und zeigt dessen Rückmeldung an.
   Future<void> _deleteRecording(Recording recording) async {
     if (!mounted || !_recordingsController.canDeleteRecording(recording)) {
       return;
@@ -121,10 +133,13 @@ class _RecordingsViewState extends State<RecordingsView> {
     }
   }
 
+  /// Veranlasst einen erneuten Listenabruf nach einem Ladefehler.
   Future<void> _retryLoadRecordings() async {
     await _recordingsController.retry();
   }
 
+  /// Startet Dateiauswahl und Upload und übernimmt die daraus folgenden Meldungen in die
+  /// Ansicht.
   Future<void> _uploadRecording() async {
     final outcome = await _recordingsController.upload(
       pickAudioFile: widget.pickAudioFile,
@@ -176,6 +191,8 @@ class _RecordingsViewState extends State<RecordingsView> {
     );
   }
 
+  /// Fordert über den Controller die erste Analyse oder eine Wiederholung für diese Aufnahme
+  /// an.
   Future<void> _startAnalysis(
     String recordingId, {
     bool reanalyze = false,
@@ -207,6 +224,7 @@ class _RecordingsViewState extends State<RecordingsView> {
     ).showSnackBar(SnackBar(content: Text(outcome.message)));
   }
 
+  /// Lädt die Treffer und öffnet den Ergebnisdialog, sofern der Abruf noch aktuell ist.
   Future<void> _showDetections(String recordingId) async {
     final outcome = await _recordingsController.loadResults(recordingId);
     // Während das Backend antwortet, kann die Ansicht geschlossen oder die Aufnahme
@@ -234,6 +252,7 @@ class _RecordingsViewState extends State<RecordingsView> {
     }
   }
 
+  /// Baut die Datenansicht mit Überschrift, Upload-Aktion und Aufnahmebestand auf.
   @override
   Widget build(BuildContext context) {
     final heading = Column(
@@ -305,6 +324,7 @@ class _RecordingsViewState extends State<RecordingsView> {
     );
   }
 
+  /// Wählt je nach Ladezustand Warteanzeige, Fehleransicht oder die eigentliche Aufnahmenliste.
   Widget _buildRecordings() {
     final status = _recordingsController.status;
     if (status == RecordingsLoadStatus.idle ||

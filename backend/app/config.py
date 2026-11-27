@@ -1,3 +1,5 @@
+# Legt die Speicherorte für SQLite und WAV-Dateien sowie das Upload-Größenlimit fest.
+
 from pathlib import Path
 
 from app.storage_paths import StoragePaths

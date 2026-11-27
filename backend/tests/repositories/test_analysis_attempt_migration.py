@@ -1,15 +1,17 @@
+# Prüft die Ergänzung der Versuchskennung in einer bestehenden SQLite-Datenbank.
+
 
 import sqlite3
 
 from contextlib import closing
 
 from app.repositories.recording_repository import (
-    initialize_database,
     list_recordings,
 )
+from app.repositories.schema_migrations import migrate_database
 
 
-# Der Test beginnt mit dem alten Tabellenaufbau. Erst initialize_database darf
+# Der Test beginnt mit dem alten Tabellenaufbau. Erst migrate_database darf
 # die neue Spalte ergänzen, während die vorhandene Aufnahme erhalten bleibt.
 def test_existing_database_gets_analysis_attempt_column(
     tmp_path,
@@ -54,7 +56,7 @@ def test_existing_database_gets_analysis_attempt_column(
 
     # Act:
     # Die bestehende Datenbank aktualisieren.
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     # Assert 1:
     # Die neue Spalte wurde angelegt.

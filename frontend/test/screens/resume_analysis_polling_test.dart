@@ -1,3 +1,6 @@
+// Prüft, wann die Datenansicht Statusabfragen für laufende Analysen aufnimmt
+// und beendet.
+
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -8,27 +11,32 @@ import 'package:frontend/screens/recordings_screen.dart';
 import 'package:frontend/services/analysis_api.dart';
 import 'package:frontend/services/recordings_api.dart';
 
+// Verpackt die vorgegebenen Daten als JSON-Antwort des simulierten HTTP-Servers.
 http.Response _json(Object body, [int status = 200]) => http.Response(
   jsonEncode(body),
   status,
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
+// Erzeugt eine Beispielzeile für die Aufnahmenliste, deren Status der Test vorgibt.
 Map<String, dynamic> _row(String id, String status, [String? completed]) => {
   'id': id,
   'filename': '$id.wav',
   'status': status,
   'last_completed_analysis_attempt_id': completed,
 };
+// Lässt Flutter anstehende Widget-Aktualisierungen und asynchrone Rückmeldungen verarbeiten.
 Future<void> _flush(WidgetTester tester) async {
   await tester.pump();
   await tester.pump();
 }
 
+// Rückt die Testuhr bis zur nächsten Statusabfrage vor und verarbeitet deren Aktualisierungen.
 Future<void> _tick(WidgetTester tester, [int seconds = 2]) async {
   await tester.pump(Duration(seconds: seconds));
   await _flush(tester);
 }
 
+// Baut die Aufnahmeansicht mit der simulierten API für den angegebenen Prüfabschnitt auf.
 Future<void> _withScreen(
   WidgetTester tester,
   http.Client client,

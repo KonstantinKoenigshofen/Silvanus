@@ -1,3 +1,5 @@
+# Liest Aufnahmen und Analyseergebnisse für die Werkzeuge des Chat-Agenten aus SQLite.
+
 import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -7,9 +9,11 @@ from typing import Any, Iterator
 class AgentReadRepository:
     """Liest begrenzte Datenstände ohne Initialisierung oder Schemaänderungen."""
 
+    # Merkt sich den Pfad der Datenbank, aus der der Agent später lesen darf.
     def __init__(self, db_path: Path):
         self._db_path = Path(db_path)
 
+    # Öffnet eine Lesetransaktion, damit mehrere Abfragen denselben Datenstand sehen.
     @contextmanager
     def _snapshot(self) -> Iterator[sqlite3.Connection]:
         uri = self._db_path.resolve().as_uri() + "?mode=ro"
@@ -21,6 +25,7 @@ class AgentReadRepository:
                 connection.execute("BEGIN")
                 yield connection
 
+    # Liest eine Seite der Aufnahmenliste und die Gesamtzahl aller Aufnahmen.
     def list_recordings(self, *, limit: int, offset: int) -> dict[str, Any]:
         with self._snapshot() as connection:
             total = connection.execute("SELECT COUNT(*) FROM recordings").fetchone()[0]
@@ -39,6 +44,7 @@ class AgentReadRepository:
                 ).fetchall()
             return {"recordings": [dict(row) for row in rows], "total": total}
 
+    # Liest Metadaten, Trefferzahlen und eine gefilterte Ergebnisseite für eine Aufnahme.
     def get_recording_results(
         self,
         recording_id: str,

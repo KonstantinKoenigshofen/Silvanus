@@ -1,3 +1,5 @@
+# Bereitet paginierte Aufnahmen und Erkennungen aus SQLite als Belege für den Chat auf.
+
 import json
 from pathlib import Path
 from typing import Any, Literal, TypedDict
@@ -8,6 +10,7 @@ from app.repositories.agent_read_repository import AgentReadRepository
 ResultsState = Literal["none", "current", "previous"]
 
 
+# Bündelt Metadaten, Aufnahmestatus und Angaben zum letzten erfolgreichen Analysestand.
 class RecordingSummary(TypedDict):
     id: str
     filename: str
@@ -20,6 +23,7 @@ class RecordingSummary(TypedDict):
     results_state: ResultsState
 
 
+# Verortet einen Treffer in der Aufnahme und im zugehörigen Analysestand.
 class DetectionSource(TypedDict):
     recording_id: str
     filename: str
@@ -29,12 +33,14 @@ class DetectionSource(TypedDict):
     results_state: Literal["current", "previous"]
 
 
+# Verknüpft den erkannten Artnamen und die Konfidenz mit der Herkunft des Treffers.
 class DetectionEvidence(TypedDict):
     species_name: str
     confidence: float
     source: DetectionSource
 
 
+# Beschreibt eine Seite aus der Aufnahmenliste einschließlich Gesamtzahl.
 class RecordingPage(TypedDict):
     recordings: list[RecordingSummary]
     total: int
@@ -43,6 +49,7 @@ class RecordingPage(TypedDict):
     has_more: bool
 
 
+# Beschreibt gefilterte Treffer einer Aufnahme samt Analysestand und Zählwerten.
 class RecordingResultsPage(TypedDict):
     recording: RecordingSummary
     min_confidence: float
@@ -58,6 +65,7 @@ class AgentRecordingNotFoundError(LookupError):
     """Die angefragte Aufnahme existiert im gelesenen Stand nicht."""
 
 
+# Prüft, ob Größe und Startposition einer Ergebnisseite zulässig sind.
 def _validate_page(limit: int, offset: int) -> None:
     if type(limit) is not int or not 1 <= limit <= 100:
         raise ValueError("limit muss eine ganze Zahl von 1 bis 100 sein.")
@@ -65,6 +73,7 @@ def _validate_page(limit: int, offset: int) -> None:
         raise ValueError("offset muss eine nicht negative ganze Zahl sein.")
 
 
+# Prüft die Konfidenzschwelle und gibt sie als Zahl zwischen null und eins zurück.
 def _validate_confidence(value: float) -> float:
     # Vor float() prüfen: auch NaN/Inf und riesige Integer bleiben ValueError.
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -74,6 +83,7 @@ def _validate_confidence(value: float) -> float:
     return float(value)
 
 
+# Formt einen Datenbankeintrag in die Aufnahmeübersicht für den Agenten um.
 def _summary(recording: dict[str, Any]) -> RecordingSummary:
     # Die Uhrzeit des letzten Erfolgs unterscheidet eine Analyse mit null Treffern
     # von einer Aufnahme, für die bisher gar kein Ergebnis vorliegt.
@@ -105,9 +115,11 @@ class AgentReadTools:
     Ergebnisseiten muss der Aufrufer den Analysezeitpunkt vergleichen.
     """
 
+    # Verbindet die Lesewerkzeuge mit dem Repository der gewählten Datenbank.
     def __init__(self, db_path: Path):
         self._repository = AgentReadRepository(db_path)
 
+    # Liefert dem Agenten eine Seite der Aufnahmeübersicht samt Angaben zum Weiterblättern.
     def list_recordings(self, *, limit: int = 20, offset: int = 0) -> RecordingPage:
         _validate_page(limit, offset)
         snapshot = self._repository.list_recordings(limit=limit, offset=offset)
@@ -120,6 +132,7 @@ class AgentReadTools:
             "has_more": offset + len(recordings) < snapshot["total"],
         }
 
+    # Liefert Treffer einer Aufnahme mit Zeitfenstern, Quellenangaben und Filterzählungen.
     def get_recording_results(
         self,
         recording_id: str,

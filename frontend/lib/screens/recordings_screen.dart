@@ -1,3 +1,6 @@
+// Stellt das App-Gerüst und die Navigation zwischen Analysechat und Daten
+// bereit.
+
 import 'package:flutter/material.dart';
 
 import '../services/analysis_api.dart';
@@ -9,6 +12,7 @@ import 'recordings_view.dart';
 
 export 'recordings_view.dart' show PickAudioFile;
 
+/// Bezeichnet die beiden Ziele der Hauptnavigation.
 enum _AppSection { analysisChat, data }
 
 /// Das App-Gerüst: Navigation und gemeinsame Oberfläche.
@@ -18,6 +22,7 @@ class RecordingsScreen extends StatefulWidget {
   final AnalysisApi? analysisApi;
   final ChatApi? chatApi;
 
+  /// Übergibt Dienste und Dateiauswahl an den gemeinsamen Bildschirm für Daten und Chat.
   const RecordingsScreen({
     super.key,
     required this.api,
@@ -26,14 +31,17 @@ class RecordingsScreen extends StatefulWidget {
     this.chatApi,
   });
 
+  /// Erzeugt den Zustand, der sich den ausgewählten Navigationsbereich merkt.
   @override
   State<RecordingsScreen> createState() => _RecordingsScreenState();
 }
 
+/// Verwaltet den ausgewählten Bereich und erhält die Ansichten beim Wechsel.
 class _RecordingsScreenState extends State<RecordingsScreen> {
   // Der Datenbestand ist der bereits nutzbare Teil des Prototyps.
   _AppSection _section = _AppSection.data;
 
+  /// Ordnet Navigation und Inhaltsbereiche passend zu Fensterbreite und Schriftgröße an.
   @override
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).width < 600;
@@ -107,6 +115,7 @@ class _RecordingsScreenState extends State<RecordingsScreen> {
     );
   }
 
+  /// Baut eine Navigationsschaltfläche, die den gewählten Bereich sichtbar macht.
   Widget _navigationButton({
     required _AppSection section,
     required String label,

@@ -17,8 +17,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import config, main
-from app.api import analysis as analysis_api
-from app.repositories.recording_repository import create_recording, initialize_database
+from app.repositories.recording_repository import create_recording
+from app.repositories.schema_migrations import migrate_database
+from app.services.recordings import analysis_request_service
 
 
 RECORDING_ID = "11111111-1111-4111-8111-111111111111"
@@ -27,12 +28,14 @@ AUDIO = b"the recording's original audio bytes"
 OTHER_AUDIO = b"an unrelated recording must survive"
 
 
+# Führt eine SQL-Anweisung in der Testdatenbank aus.
 def _execute(storage, sql, parameters=()):
     with closing(sqlite3.connect(storage.db)) as connection:
         with connection:
             connection.execute(sql, parameters)
 
 
+# Liest den gespeicherten Testbestand zum Vergleich vor und nach einem Löschversuch.
 def _rows(storage):
     with closing(sqlite3.connect(storage.db)) as connection:
         return (
@@ -41,6 +44,7 @@ def _rows(storage):
         )
 
 
+# Liest die Datenbankzeilen für die angegebene Aufnahme und ihre Treffer.
 def _recording_rows(storage, recording_id):
     with closing(sqlite3.connect(storage.db)) as connection:
         return (
@@ -54,6 +58,7 @@ def _recording_rows(storage, recording_id):
         )
 
 
+# Legt Aufnahme und zugehörige Beispieldaten für einen Löschfall an.
 def _seed(storage, recording_id, path, *, status="uploaded", attempt=None):
     stored = Path(path.name) if path == storage.directory / f"{recording_id}.wav" else path
     create_recording(storage.db, recording_id, path.name, stored)
@@ -80,6 +85,7 @@ def _assert_other_unchanged(storage):
     assert storage.other_file.read_bytes() == OTHER_AUDIO
 
 
+# Prüft, dass ein gescheiterter Löschversuch den ursprünglichen Zustand bewahrt.
 def _assert_original_unchanged(storage, before):
     assert _rows(storage) == before
     assert storage.file.read_bytes() == AUDIO
@@ -87,6 +93,7 @@ def _assert_original_unchanged(storage, before):
     _assert_other_unchanged(storage)
 
 
+# Prüft, dass nach dem Löschen die Zieldaten entfernt und die Kontrolldaten erhalten sind.
 def _assert_deleted(storage):
     assert _recording_rows(storage, RECORDING_ID) == ([], [])
     assert not storage.file.exists()
@@ -94,13 +101,14 @@ def _assert_deleted(storage):
     _assert_other_unchanged(storage)
 
 
+# Richtet Testdatenbank, Audiodateien, Pfade und HTTP-Client für die Löschtests ein.
 @pytest.fixture
 def storage(tmp_path, monkeypatch):
     # Refuse to write if this file was accidentally run without our conftest.
     assert Path(config.DB_PATH).parent == tmp_path
     assert Path(config.UPLOAD_DIR) == tmp_path / "recordings"
     config.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    initialize_database(config.DB_PATH)
+    migrate_database(config.DB_PATH)
     result = SimpleNamespace(
         db=Path(config.DB_PATH),
         directory=Path(config.UPLOAD_DIR),
@@ -124,6 +132,7 @@ def storage(tmp_path, monkeypatch):
     result.client.close()
 
 
+# Prüft die gemeinsame Löschung einer inaktiven Aufnahme, ihrer WAV und ihrer Treffer.
 @pytest.mark.parametrize("status", ["uploaded", "done", "failed"])
 def test_delete_inactive_recording_removes_audio_metadata_and_detections(storage, status):
     _execute(storage, "UPDATE recordings SET status=? WHERE id=?", (status, RECORDING_ID))
@@ -135,6 +144,7 @@ def test_delete_inactive_recording_removes_audio_metadata_and_detections(storage
     storage.queue.submit.assert_not_called()
 
 
+# Prüft HTTP 404 und einen unveränderten Bestand bei einer unbekannten Aufnahme-ID.
 def test_delete_unknown_recording_returns_404_without_changing_any_data(storage):
     before = _rows(storage)
     response = storage.client.delete("/recordings/00000000-0000-4000-8000-000000000000")
@@ -142,6 +152,7 @@ def test_delete_unknown_recording_returns_404_without_changing_any_data(storage)
     _assert_original_unchanged(storage, before)
 
 
+# Prüft die Sperre für aktive Aufträge sowie unbekannte oder widersprüchliche Aufnahmestatus.
 @pytest.mark.parametrize(
     ("status", "attempt"),
     [("queued", "queued-attempt"), ("processing", "running-attempt"),
@@ -160,6 +171,7 @@ def test_delete_rejects_active_unknown_or_inconsistent_state(storage, status, at
     storage.queue.submit.assert_not_called()
 
 
+# Prüft, dass ein vorhandener Datensatz auch bei schon fehlender WAV gelöscht werden kann.
 def test_delete_allows_an_already_missing_managed_audio_file(storage):
     storage.file.unlink()
     response = storage.client.delete(f"/recordings/{RECORDING_ID}")
@@ -168,6 +180,7 @@ def test_delete_allows_an_already_missing_managed_audio_file(storage):
     assert storage.client.delete(f"/recordings/{RECORDING_ID}").status_code == 404
 
 
+# Prüft, dass ein fremder gespeicherter Pfad die Löschung der betreffenden Datei verhindert.
 @pytest.mark.parametrize("wrong_path", ["foreign-directory", "another-recording"])
 def test_delete_rejects_foreign_or_other_recording_path(storage, wrong_path):
     if wrong_path == "foreign-directory":
@@ -185,6 +198,7 @@ def test_delete_rejects_foreign_or_other_recording_path(storage, wrong_path):
     assert foreign.read_bytes() == foreign_bytes
 
 
+# Prüft, dass eine unzulässige Aufnahme-ID zu keinem Zugriff auf ihre Datei führt.
 def test_delete_rejects_an_unsafe_recording_id_without_touching_its_file(storage):
     unsafe_id = "nested\\escape"
     nested = storage.directory / "nested" / "escape.wav"
@@ -198,6 +212,8 @@ def test_delete_rejects_an_unsafe_recording_id_without_touching_its_file(storage
     assert nested.read_bytes() == b"must remain"
 
 
+# Prüft, dass Links weder als WAV noch als Zwischendatei akzeptiert werden, auch bei fehlendem
+# Ziel.
 @pytest.mark.parametrize("location", ["source", "stage"])
 @pytest.mark.parametrize("dangling", [False, True])
 def test_delete_rejects_source_and_stage_symlinks_including_dangling(storage, location, dangling):
@@ -223,6 +239,7 @@ def test_delete_rejects_source_and_stage_symlinks_including_dangling(storage, lo
     _assert_other_unchanged(storage)
 
 
+# Prüft die Ablehnung von Verzeichnissen und von verfügbaren speziellen Dateitypen.
 def test_delete_rejects_directories_and_available_special_files(storage):
     # FIFO cases run on platforms that provide mkfifo. Never read their bytes.
     kinds = ["directory"] + (["fifo"] if hasattr(os, "mkfifo") else [])
@@ -249,6 +266,7 @@ def test_delete_rejects_directories_and_available_special_files(storage):
                 storage.file.write_bytes(AUDIO)
 
 
+# Prüft die Wiederherstellung von WAV und Treffern bei einem Fehler im SQL-Löschschritt.
 def test_delete_restores_staged_audio_and_detections_when_sql_delete_fails(storage):
     _execute(
         storage,
@@ -262,6 +280,7 @@ def test_delete_restores_staged_audio_and_detections_when_sql_delete_fails(stora
     _assert_original_unchanged(storage, before)
 
 
+# Prüft die Wiederherstellung der WAV, wenn das endgültige Speichern der Transaktion scheitert.
 def test_delete_restores_staged_audio_if_database_commit_fails(storage, monkeypatch):
     # Import inside the test so the RED run still collects against old code.
     service = importlib.import_module("app.services.recordings.recording_deletion_service")
@@ -269,12 +288,14 @@ def test_delete_restores_staged_audio_if_database_commit_fails(storage, monkeypa
     failed_commit = Event()
 
     class FailingCommitConnection(sqlite3.Connection):
+        # Löst beim Abschließen der Datenbanktransaktion den simulierten Speicherfehler aus.
         def commit(self):
             if storage.stage.is_file():
                 failed_commit.set()
                 raise sqlite3.OperationalError("simulated commit failure")
             return super().commit()
 
+    # Öffnet für den Löschtest eine Verbindung, deren Commit gezielt fehlschlägt.
     def connect(*args, **kwargs):
         kwargs["factory"] = FailingCommitConnection
         return original_connect(*args, **kwargs)
@@ -288,10 +309,14 @@ def test_delete_restores_staged_audio_if_database_commit_fails(storage, monkeypa
     _assert_original_unchanged(storage, before)
 
 
+# Prüft die Fehlermeldung beim Umbenennen und den Erhalt von Audiodatei und Metadaten.
 def test_delete_reports_rename_failure_without_changing_metadata_or_audio(storage, monkeypatch):
     original_rename, original_replace = os.rename, os.replace
 
+    # Erzeugt einen Ersatz für die Verschiebeoperation, der das Scheitern nachstellen kann.
     def guarded(operation):
+        # Simuliert einen Fehler beim Verschieben der Zielaufnahme und delegiert sonst an die
+        # echte Operation.
         def move(source, target, *args, **kwargs):
             if Path(source) == storage.file:
                 raise PermissionError("simulated locked audio file")
@@ -307,9 +332,12 @@ def test_delete_reports_rename_failure_without_changing_metadata_or_audio(storag
     _assert_original_unchanged(storage, before)
 
 
+# Prüft, dass eine bestätigte Löschung gültig bleibt, wenn der Dateirest erst beim Neustart
+# entfernt wird.
 def test_delete_keeps_success_after_commit_and_recovers_failed_stage_cleanup(storage, monkeypatch, caplog):
     original_unlink = Path.unlink
 
+    # Verhindert gezielt das Aufräumen der Zwischendatei, um den Neustartfall herzustellen.
     def unlink(path, *args, **kwargs):
         if path == storage.stage:
             raise PermissionError("simulated cleanup failure after COMMIT")
@@ -335,6 +363,7 @@ def test_delete_keeps_success_after_commit_and_recovers_failed_stage_cleanup(sto
     _assert_deleted(storage)
 
 
+# Prüft, dass der Start unterbrochene Löschungen vor dem Anlaufen der Queue bereinigt.
 @pytest.mark.parametrize("record_survives", [True, False])
 def test_startup_recovers_interrupted_file_deletion_before_starting_the_queue(storage, record_survives):
     _execute(storage, "UPDATE recordings SET status='done' WHERE id=?", (RECORDING_ID,))
@@ -351,6 +380,7 @@ def test_startup_recovers_interrupted_file_deletion_before_starting_the_queue(st
     storage.other_rows = _recording_rows(storage, OTHER_ID)
     before_target = _recording_rows(storage, RECORDING_ID)
 
+    # Kontrolliert beim Start der Testqueue den bereits wiederhergestellten Dateizustand.
     def check_recovery_finished():
         assert not storage.stage.exists()
         assert _recording_rows(storage, RECORDING_ID) == before_target
@@ -368,14 +398,18 @@ def test_startup_recovers_interrupted_file_deletion_before_starting_the_queue(st
     _assert_other_unchanged(storage)
 
 
+# Prüft, dass Löschen und gleichzeitiger Analysestart dieselbe Aufnahme konsistent behandeln.
 def test_delete_serializes_with_a_concurrent_analysis_request(storage, monkeypatch):
     moved = Event()
     release = Event()
     analysis_entered = Event()
     original_rename, original_replace = os.rename, os.replace
-    original_find = analysis_api.find_recording
+    original_request = analysis_request_service.request_recording_analysis
 
+    # Verpackt eine Verschiebeoperation, damit der Test sie nach dem Umbenennen anhalten kann.
     def guarded(operation):
+        # Hält die Löschung an der Zwischendatei fest, bis der parallele Analyseaufruf begonnen
+        # hat.
         def move(source, target, *args, **kwargs):
             result = operation(source, target, *args, **kwargs)
             if Path(source) == storage.file and Path(target) == storage.stage:
@@ -385,9 +419,10 @@ def test_delete_serializes_with_a_concurrent_analysis_request(storage, monkeypat
             return result
         return move
 
-    def observed_find(*args, **kwargs):
+    # Signalisiert, dass der Analyseauftrag die SQLite-Schreibsperre anfordert.
+    def observed_request(*args, **kwargs):
         analysis_entered.set()
-        return original_find(*args, **kwargs)
+        return original_request(*args, **kwargs)
 
     with monkeypatch.context() as patch, ThreadPoolExecutor(max_workers=2) as executor:
         patch.setattr(os, "rename", guarded(original_rename))
@@ -400,7 +435,7 @@ def test_delete_serializes_with_a_concurrent_analysis_request(storage, monkeypat
             with closing(sqlite3.connect(storage.db, timeout=0)) as probe:
                 with pytest.raises(sqlite3.OperationalError, match="locked"):
                     probe.execute("BEGIN IMMEDIATE")
-            patch.setattr(analysis_api, "find_recording", observed_find)
+            patch.setattr(analysis_request_service, "request_recording_analysis", observed_request)
             analysis = executor.submit(
                 storage.client.post,
                 f"/recordings/{RECORDING_ID}/analyze",
@@ -419,33 +454,20 @@ def test_delete_serializes_with_a_concurrent_analysis_request(storage, monkeypat
 
 
 
-def test_delete_normalizes_database_initialization_failure_to_503(storage, monkeypatch):
-    service = importlib.import_module("app.services.recordings.recording_deletion_service")
-    before = _rows(storage)
-    initialize = Mock(side_effect=OSError("simulated inaccessible database directory"))
-    with monkeypatch.context() as patch:
-        patch.setattr(service, "initialize_database", initialize)
-        response = storage.client.delete(f"/recordings/{RECORDING_ID}")
-    initialize.assert_called_once_with(storage.db)
-    assert response.status_code == 503
-    _assert_original_unchanged(storage, before)
-
-
+# Prüft HTTP 503, wenn die Datenbankverbindung zum Löschen nicht geöffnet werden kann.
 def test_delete_normalizes_opening_database_failure_to_503(storage, monkeypatch):
     service = importlib.import_module("app.services.recordings.recording_deletion_service")
     before = _rows(storage)
     connect = Mock(side_effect=sqlite3.OperationalError("simulated database open failure"))
     with monkeypatch.context() as patch:
-        # Storage is already initialized by the fixture. Target the connection
-        # opened for deletion rather than the initializer's own connection.
-        patch.setattr(service, "initialize_database", lambda *args, **kwargs: None)
         patch.setattr(service.sqlite3, "connect", connect)
         response = storage.client.delete(f"/recordings/{RECORDING_ID}")
-    assert connect.called
+    connect.assert_called_once_with(storage.db)
     assert response.status_code == 503
     _assert_original_unchanged(storage, before)
 
 
+# Prüft die öffentliche Fehlerantwort bei einem zusätzlichen Fehler während des Zurückrollens.
 def test_delete_normalizes_rollback_failure_after_sql_error_to_503(storage, monkeypatch):
     service = importlib.import_module("app.services.recordings.recording_deletion_service")
     _execute(
@@ -460,10 +482,12 @@ def test_delete_normalizes_rollback_failure_after_sql_error_to_503(storage, monk
     rollback_attempted = Event()
 
     class FailingRollbackConnection(sqlite3.Connection):
+        # Simuliert, dass auch das Zurückrollen der fehlgeschlagenen Löschtransaktion scheitert.
         def rollback(self):
             rollback_attempted.set()
             raise sqlite3.OperationalError("simulated explicit rollback failure")
 
+    # Öffnet die Testverbindung mit dem absichtlich gestörten Rollback.
     def connect(*args, **kwargs):
         kwargs["factory"] = FailingRollbackConnection
         return original_connect(*args, **kwargs)

@@ -1,3 +1,6 @@
+// Prüft die Darstellung von Chatantwort, Vergleichshinweis und Silvanus-Icon in
+// der Chatkarte.
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -14,12 +17,16 @@ final _png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAYAAAB/qH1jAAAAEklEQVR4nGP48OHDf2TMgC4AAAWEHnmKQfeCAAAAAElFTkSuQmCC',
 );
 
+/// Liefert das simulierte Antwort-Icon und erfasst die Asset-Zugriffe der
+/// Chatkarte.
 class _IconBundle extends CachingAssetBundle {
   final Uint8List? bytes;
   final requested = <String>[];
 
+  // Übernimmt die Bildbytes für das simulierte Asset-Bundle des Chat-Icons.
   _IconBundle(this.bytes);
 
+  // Protokolliert den Asset-Zugriff und beantwortet ihn mit den Testdaten für das Chat-Icon.
   @override
   Future<ByteData> load(String key) async {
     requested.add(key);
@@ -33,6 +40,7 @@ class _IconBundle extends CachingAssetBundle {
   }
 }
 
+// Erstellt einen beantworteten Chat-Eintrag als Eingabe für die Darstellung der Karte.
 ChatExchange _answered() => ChatExchange.answered(
   id: 1,
   question: 'Welche Aufnahmen sind gespeichert?',
@@ -42,6 +50,7 @@ ChatExchange _answered() => ChatExchange.answered(
   }),
 );
 
+// Zeigt die Chatkarte mit kontrollierten Bilddaten für die Prüfung von Inhalt und Icon.
 Future<void> _mount(
   WidgetTester tester,
   _IconBundle bundle,
@@ -73,6 +82,7 @@ Future<void> _mount(
   await tester.pump(const Duration(milliseconds: 20));
 }
 
+// Entfernt das Widget und leert den Bildcache vor dem nächsten Testfall.
 Future<void> _unmount(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox());
   await tester.pump();
@@ -80,6 +90,7 @@ Future<void> _unmount(WidgetTester tester) async {
   PaintingBinding.instance.imageCache.clearLiveImages();
 }
 
+// Prüft, dass die Karte das angeforderte PNG geladen hat und tatsächlich darstellt.
 void _expectLoadedIcon(WidgetTester tester, _IconBundle bundle) {
   expect(bundle.requested, contains(_iconAsset));
   expect(find.byType(RawImage), findsOneWidget);

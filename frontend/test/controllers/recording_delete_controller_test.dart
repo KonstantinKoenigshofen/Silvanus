@@ -1,3 +1,6 @@
+// Prüft Löschberechtigung, Bestätigung und Konflikte mit gleichzeitigen
+// Analyseaktionen.
+
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +21,7 @@ const _unconfirmedError =
     'Der Löschvorgang konnte nicht bestätigt werden. '
     'Die Liste wird aktualisiert.';
 
+// Erzeugt eine Beispielzeile für die Aufnahmenliste, deren Status der Test vorgibt.
 Recording _row(
   String id, {
   String status = 'uploaded',
@@ -30,16 +34,21 @@ Recording _row(
   'current_analysis_attempt_id': current,
 });
 
+/// Erkennt unerwartete Netzwerkaufrufe und beobachtet, wann der Testclient
+/// geschlossen wird.
 class _Client extends http.BaseClient {
   int sends = 0;
   int closes = 0;
 
+  // Meldet einen unerwarteten HTTP-Aufruf, damit der Test keine echte Netzwerkverbindung
+  // verwendet.
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) {
     sends++;
     return Future.error(StateError('Unerwarteter HTTP-Aufruf'));
   }
 
+  // Zählt das Schließen des Clients, damit der Test seine Lebensdauer überprüfen kann.
   @override
   void close() {
     closes++;
@@ -47,21 +56,27 @@ class _Client extends http.BaseClient {
   }
 }
 
+/// Verbindet die angeforderte Aufnahme mit der noch ausstehenden
+/// Löschbestätigung.
 class _DeleteCall {
   final String id;
   final response = Completer<void>();
 
+  // Verbindet die gewünschte Aufnahme mit der ausstehenden Löschbestätigung der Test-API.
   _DeleteCall(this.id);
 }
 
+/// Simuliert Bestandsabrufe und steuerbare Löschaufrufe für den Controller.
 class _RecordingsApi extends RecordingsApi {
   final gets = <Completer<List<Recording>>>[];
   final deletes = <_DeleteCall>[];
   Object? synchronousDeleteError;
   void Function()? onDelete;
 
+  // Verbindet die simulierte Aufnahmeverwaltung mit dem beobachtbaren Testclient.
   _RecordingsApi(_Client client) : super(client: client);
 
+  // Stellt einen steuerbaren Listenabruf bereit, den der Test mit einem Datenstand abschließt.
   @override
   Future<List<Recording>> getRecordings() {
     final response = Completer<List<Recording>>();
@@ -69,6 +84,7 @@ class _RecordingsApi extends RecordingsApi {
     return response.future;
   }
 
+  // Erfasst die Löschanforderung und lässt den Test ihren Abschluss steuern.
   @override
   Future<void> deleteRecording(String id) {
     final call = _DeleteCall(id);
@@ -80,12 +96,16 @@ class _RecordingsApi extends RecordingsApi {
   }
 }
 
+/// Simuliert einen offenen Analysestart für Überschneidungen mit einer
+/// Löschaktion.
 class _AnalysisApi extends AnalysisApi {
   final starts = <Completer<String?>>[];
 
+  // Konfiguriert die simulierte Analyse-API mit dem HTTP-Client des Tests.
   _AnalysisApi(_Client client)
     : super(client: client, baseUrl: Uri.parse('http://127.0.0.1:8000'));
 
+  // Simuliert einen Analysestart, um seine Wechselwirkung mit einem Löschvorgang zu prüfen.
   @override
   Future<String?> startAnalysis(String id, {bool reanalyze = false}) {
     final response = Completer<String?>();
@@ -94,6 +114,8 @@ class _AnalysisApi extends AnalysisApi {
   }
 }
 
+/// Stellt den Controller mit steuerbarem Bestand, Löschung und Analysestart
+/// bereit.
 class _Harness {
   final client = _Client();
   late final api = _RecordingsApi(client);
@@ -104,12 +126,14 @@ class _Harness {
   );
   bool _disposed = false;
 
+  // Gibt den Controller genau einmal frei, auch wenn der Test ihn bereits geschlossen hat.
   void disposeController() {
     if (_disposed) return;
     _disposed = true;
     controller.dispose();
   }
 
+  // Löst einen Listenabruf aus und beantwortet ihn mit den vorgegebenen Aufnahmen.
   Future<RecordingsLoadResult?> load(
     WidgetTester tester,
     List<Recording> rows,
@@ -124,6 +148,7 @@ class _Harness {
   }
 }
 
+// Liefert den offenen Löschaufruf, damit der Test ihn bestätigen oder scheitern lassen kann.
 _DeleteCall _openDelete(_Harness h) {
   expect(
     h.api.deletes,
@@ -139,12 +164,15 @@ _DeleteCall _openDelete(_Harness h) {
   return call;
 }
 
+// Lässt Flutter anstehende Widget-Aktualisierungen und asynchrone Rückmeldungen verarbeiten.
 Future<void> _flush(WidgetTester tester) async {
   await tester.pump();
   await tester.pump();
   await tester.pump();
 }
 
+// Führt den Prüfabschnitt mit einem frischen Controller aus und räumt die Testressourcen danach
+// auf.
 Future<void> _withController(
   WidgetTester tester,
   Future<void> Function(_Harness harness) check,
@@ -168,6 +196,7 @@ Future<void> _withController(
   }
 }
 
+// Vergleicht Löschmeldung und Nachladeentscheidung mit dem erwarteten Ergebnis.
 void _expectOutcome(
   RecordingDeleteOutcome? outcome, {
   required String message,

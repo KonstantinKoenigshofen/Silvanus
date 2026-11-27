@@ -1,3 +1,6 @@
+# Prüft die Verarbeitung gespeicherter Aufträge nach einem Neustart anhand ihrer
+# bisherigen IDs.
+
 import io
 import wave
 from pathlib import Path
@@ -14,12 +17,14 @@ from app.repositories.recording_repository import create_recording, get_recordin
 from app.repositories.detection_repository import list_detections
 
 
+# Ersetzt die Modellberechnung durch einen beobachtbaren Analyselauf mit bekannten Treffern.
 @pytest.fixture
 def inference(monkeypatch):
     paths = []
     detections = [{"species_name": "Test Bird", "start_seconds": 0.0,
                    "end_seconds": 0.1, "confidence": 0.9}]
 
+    # Zeichnet die analysierte WAV auf und gibt die für den Test festgelegten Treffer zurück.
     def analyze(self, path):
         paths.append(path)
         return analysis_result(detections)
@@ -30,6 +35,7 @@ def inference(monkeypatch):
     return paths, detections, loader
 
 
+# Speichert eine WAV mit Metadaten und einem wartenden Auftrag für den Neustart.
 def save_queued_recording(recording_id, attempt_id):
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as audio:
@@ -47,7 +53,9 @@ def save_queued_recording(recording_id, attempt_id):
 
 # Beim Neustart wird die Queue aus SQLite wieder aufgebaut. An der unveränderten
 # Versuchs-ID erkennt der Test, dass derselbe wartende Auftrag fortgesetzt wird.
-def test_restart_replays_saved_job_without_new_upload_or_new_attempt(inference, wait_for_analysis):
+def test_restart_replays_saved_job_without_new_upload_or_new_attempt(
+    prepared_database, inference, wait_for_analysis,
+):
     paths, expected, loader = inference
     path = save_queued_recording("survivor", "persisted-attempt")
     # No RAM queue was notified: simulate a crash immediately after DB commit.
@@ -67,17 +75,23 @@ def test_restart_replays_saved_job_without_new_upload_or_new_attempt(inference, 
     loader.assert_not_called()
 
 
-def test_partial_replay_preserves_unfinished_jobs_for_next_start(inference, monkeypatch, wait_for_analysis):
+# Prüft, dass nach einem Teilfehler beim Neustart die noch offenen Aufträge wieder anlaufen
+# können.
+def test_partial_replay_preserves_unfinished_jobs_for_next_start(
+    prepared_database, inference, monkeypatch, wait_for_analysis,
+):
     paths, _, loader = inference
     first_path = save_queued_recording("first", "first-attempt")
     second_path = save_queued_recording("second", "second-attempt")
     factory = main.create_analysis_queue
 
+    # Baut eine Queue auf, bei der die Rückgabe wartender Aufträge teilweise scheitert.
     def failing_factory():
         queue = factory()
         submit = queue.submit
         count = 0
 
+        # Nimmt nur einen Teil der Aufträge an und simuliert anschließend den Übergabefehler.
         def partial_submit(recording_id, *, analysis_attempt_id):
             nonlocal count
             count += 1

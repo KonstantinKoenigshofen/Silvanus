@@ -1,3 +1,6 @@
+# Verdrahtet den Chat-Agenten mit dem Gemini-Adapter und den Lesewerkzeugen der
+# gewählten Datenbank.
+
 from pathlib import Path
 
 from app.services.agent.agent_read_tools import AgentReadTools

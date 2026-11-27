@@ -1,3 +1,6 @@
+# Prüft den Gemini-Adapter anhand simulierter HTTP-Antworten und mehrstufiger
+# Werkzeugaufrufe.
+
 import asyncio
 import json
 from contextlib import suppress
@@ -15,6 +18,7 @@ KEY = "not-a-real-api-key"
 MESSAGES = (AgentMessage("system", "Prüfe Quellen."), AgentMessage("user", "Welche Daten gibt es?"))
 
 
+# Baut einen simulierten Gemini-Funktionsaufruf mit Name, Kennung und Argumenten.
 def _call(call_id="call-1", name="list_recordings", arguments=None):
     return {
         "type": "function_call", "id": call_id, "name": name,
@@ -22,6 +26,7 @@ def _call(call_id="call-1", name="list_recordings", arguments=None):
     }
 
 
+# Erstellt den Textausgabeschritt einer simulierten Gemini-Antwort.
 def _output(raw=None):
     return {
         "type": "model_output",
@@ -31,6 +36,7 @@ def _output(raw=None):
     }
 
 
+# Verpackt Modellschritte und Bearbeitungsstatus in die simulierte HTTP-Antwort.
 def _response(steps=None, *, status="completed", **extra):
     return httpx.Response(200, json={
         "id": "interaction-test", "status": status,
@@ -38,15 +44,19 @@ def _response(steps=None, *, status="completed", **extra):
     })
 
 
+# Erzeugt den Gemini-Adapter mit einem für den Test steuerbaren HTTP-Transport.
 def _model(handler, **options):
     return GeminiModel(api_key=KEY, transport=httpx.MockTransport(handler), **options)
 
 
+# Führt einen Modellschritt mit dem angegebenen Gesprächsverlauf aus.
 def _complete(model, messages=MESSAGES):
     return asyncio.run(model.complete(messages=messages, tools=TOOL_DEFINITIONS))
 
 
+# Bietet für Gemini-Tests einen leeren Aufnahmebestand als Werkzeugantwort an.
 class _EmptyReads:
+    # Liefert eine leere Aufnahmenübersicht für den simulierten Werkzeugaufruf.
     def list_recordings(self, *, limit=20, offset=0):
         return {
             "recordings": [], "total": 0, "limit": limit,
@@ -59,6 +69,8 @@ class _EmptyReads:
 def test_http_request_uses_backend_configuration_and_structured_answer():
     requests = []
 
+    # Erfasst die gesendete Gemini-Anfrage und beantwortet sie mit einer strukturierten
+    # Testantwort.
     def handler(request):
         requests.append(request)
         return _response()
@@ -95,6 +107,8 @@ def test_http_request_uses_backend_configuration_and_structured_answer():
         assert declarations[tool.name]["parameters"] == tool.parameters
 
 
+# Prüft, dass Gemini-Schritte und mehrere Werkzeugergebnisse vollständig die nächste Anfrage
+# erreichen.
 def test_all_native_steps_and_parallel_call_results_survive_the_next_http_request():
     steps = [
         {
@@ -108,10 +122,14 @@ def test_all_native_steps_and_parallel_call_results_survive_the_next_http_reques
     steps[-1]["future_call_metadata"] = {"provider_version": 2}
     bodies = []
 
+    # Merkt sich die Anfrageinhalte und simuliert die beiden aufeinanderfolgenden
+    # Anbieterantworten.
     def handler(request):
         bodies.append(json.loads(request.content))
         return _response(steps, status="requires_action") if len(bodies) == 1 else _response()
 
+    # Führt die Modellrunde mit den Werkzeugaufrufen und anschließend die Runde mit Ergebnissen
+    # aus.
     async def scenario():
         model = _model(handler)
         first = await model.complete(messages=MESSAGES, tools=TOOL_DEFINITIONS)
@@ -142,9 +160,12 @@ def test_all_native_steps_and_parallel_call_results_survive_the_next_http_reques
     assert bodies[1]["tools"] == bodies[0]["tools"]
 
 
+# Prüft am Zusammenspiel von Adapter und Agent, dass eine echte Werkzeugquelle beim Client
+# ankommt.
 def test_adapter_and_service_return_a_backend_source_after_an_http_tool_cycle():
     bodies = []
 
+    # Fordert zuerst die Übersicht an und zitiert anschließend die gelieferte Quellenkennung.
     def handler(request):
         body = json.loads(request.content)
         bodies.append(body)
@@ -167,11 +188,15 @@ def test_adapter_and_service_return_a_backend_source_after_an_http_tool_cycle():
     assert set(response.to_dict()) == {"answer", "sources"}
 
 
+# Prüft die Trennung zweier paralleler Gesprächsverläufe im selben Modelladapter.
 def test_two_questions_use_independent_native_histories_with_the_same_adapter():
+    # Koordiniert die beiden Fragen, damit ihre Modellschritte zeitlich überlappen.
     async def scenario():
         started = 0
         both_ready = asyncio.Event()
 
+        # Liefert Antworten für die jeweilige Frage und wartet auf die parallel gestartete
+        # Anfrage.
         async def handler(request):
             nonlocal started
             history = json.loads(request.content)["input"]
@@ -197,6 +222,7 @@ def test_two_questions_use_independent_native_histories_with_the_same_adapter():
     asyncio.run(scenario())
 
 
+# Prüft, dass der Adapter unbekannte Werkzeugnamen zur Prüfung an den Agentendienst weitergibt.
 def test_unknown_tool_name_is_left_for_the_existing_service_allowlist():
     result = _complete(_model(lambda request: _response([
         _call(name="delete_recording"),
@@ -204,9 +230,11 @@ def test_unknown_tool_name_is_left_for_the_existing_service_allowlist():
     assert result.tool_calls[0].name == "delete_recording"
 
 
+# Prüft die Zurückweisung einer von Gemini erfundenen Quellenkennung.
 def test_service_still_rejects_invented_source_identifiers_from_gemini():
     count = 0
 
+    # Simuliert die Modellrunden bis zur Endantwort mit der unbekannten Kennung.
     def handler(request):
         nonlocal count
         count += 1
@@ -219,10 +247,13 @@ def test_service_still_rejects_invented_source_identifiers_from_gemini():
     assert count == 2
 
 
+# Prüft, dass Anbieterfehler ohne erneuten Versuch und ohne Weitergabe sensibler Details
+# ankommen.
 @pytest.mark.parametrize("status_code", [429, 503])
 def test_provider_errors_do_not_retry_or_expose_the_key_and_provider_details(status_code):
     count = 0
 
+    # Liefert eine fehlgeschlagene Anbieterantwort und zählt die gesendeten Anfragen.
     def handler(request):
         nonlocal count
         count += 1
@@ -237,7 +268,9 @@ def test_provider_errors_do_not_retry_or_expose_the_key_and_provider_details(sta
     assert "private provider details" not in str(error.value)
 
 
+# Prüft die öffentliche Rückmeldung für eine fehlgeschlagene Netzwerkverbindung.
 def test_network_failure_has_a_generic_public_message():
+    # Simuliert den Verbindungsfehler beim Aufruf des Anbieters.
     def handler(request):
         raise httpx.ConnectError(KEY + " private transport details", request=request)
 
@@ -247,10 +280,13 @@ def test_network_failure_has_a_generic_public_message():
     assert "private transport details" not in str(error.value)
 
 
+# Prüft, dass das Zeitlimit des Adapters auch den offenen HTTP-Aufruf abbricht.
 def test_adapter_deadline_cancels_an_unfinished_async_request():
+    # Startet die Anfrage mit kurzer Frist und beobachtet den Abbruch beim simulierten Anbieter.
     async def scenario():
         cancelled = asyncio.Event()
 
+        # Hält die Anbieterantwort offen und macht den Abbruch der Anfrage beobachtbar.
         async def handler(request):
             try:
                 await asyncio.Event().wait()
@@ -265,11 +301,14 @@ def test_adapter_deadline_cancels_an_unfinished_async_request():
     asyncio.run(scenario())
 
 
+# Prüft, dass der Abbruch durch den Aufrufer auch die asynchrone HTTP-Anfrage beendet.
 def test_caller_cancellation_propagates_and_cancels_the_http_request():
+    # Bricht die gestartete Modellanfrage gezielt ab, sobald der HTTP-Aufruf läuft.
     async def scenario():
         entered = asyncio.Event()
         cancelled = asyncio.Event()
 
+        # Wartet als simulierter Anbieter auf das Abbruchsignal der laufenden Anfrage.
         async def handler(request):
             entered.set()
             try:
@@ -292,15 +331,18 @@ def test_caller_cancellation_propagates_and_cancels_the_http_request():
     asyncio.run(scenario())
 
 
+# Prüft, dass offene oder gescheiterte Interaktionen keine fertige Antwort erzeugen.
 @pytest.mark.parametrize("status", ["failed", "incomplete", "budget_exceeded", "queued", "in_progress", "cancelled"])
 def test_unfinished_or_failed_interactions_never_become_an_answer(status):
     with pytest.raises(AgentModelError):
         _complete(_model(lambda request: _response(status=status)))
 
 
+# Prüft, dass die Aufforderung zur Fortsetzung allein keine zweite HTTP-Anfrage auslöst.
 def test_requires_continuation_does_not_trigger_an_automatic_second_request():
     count = 0
 
+    # Zählt Anfragen und liefert den Anbieterstatus, der eine Fortsetzung verlangt.
     def handler(request):
         nonlocal count
         count += 1
@@ -311,6 +353,7 @@ def test_requires_continuation_does_not_trigger_an_automatic_second_request():
     assert count == 1
 
 
+# Prüft, dass ein als fehlerhaft markierter Ausgabeschritt nicht als Endantwort gilt.
 def test_model_output_error_does_not_become_a_successful_answer():
     output = _output()
     output["error"] = {"code": 13, "message": "private output diagnostic"}
@@ -318,6 +361,7 @@ def test_model_output_error_does_not_become_a_successful_answer():
         _complete(_model(lambda request: _response([output])))
 
 
+# Prüft die Ablehnung mehrerer konkurrierender Endantworten derselben Interaktion.
 def test_multiple_final_model_outputs_are_rejected_instead_of_silently_choosing_one():
     with pytest.raises(AgentModelError):
         _complete(_model(lambda request: _response([
@@ -326,6 +370,7 @@ def test_multiple_final_model_outputs_are_rejected_instead_of_silently_choosing_
         ])))
 
 
+# Prüft, dass Anbieterdiagnosen nicht als erfolgreiche Modellantwort übernommen werden.
 def test_interaction_diagnostics_are_not_accepted_as_a_successful_answer():
     with pytest.raises(AgentModelError):
         _complete(_model(lambda request: _response(errors=[{
@@ -333,6 +378,7 @@ def test_interaction_diagnostics_are_not_accepted_as_a_successful_answer():
         }])))
 
 
+# Prüft die vollständige Ablehnung einer fehlerhaften JSON-Endantwort.
 @pytest.mark.parametrize("raw", [
     "not JSON",
     '{"answer":"text","source_ids":[],"extra":true}',
@@ -351,6 +397,7 @@ def test_malformed_final_json_is_rejected_without_a_partial_answer(raw):
         _complete(_model(lambda request: _response([_output(raw)])))
 
 
+# Prüft die Ablehnung leerer oder fehlerhaft aufgebauter Modellschritte.
 @pytest.mark.parametrize("steps", [
     [],
     [{"type": "thought", "signature": "c2ln"}],
@@ -363,6 +410,7 @@ def test_empty_or_invalid_model_steps_are_rejected(steps):
         _complete(_model(lambda request: _response(steps)))
 
 
+# Prüft, dass bei fehlendem Anbieter-Verlauf keine Folgeanfrage gesendet wird.
 def test_missing_native_context_is_rejected_before_sending_a_followup_request():
     requests = []
     history = MESSAGES + (
@@ -374,6 +422,7 @@ def test_missing_native_context_is_rejected_before_sending_a_followup_request():
     assert requests == []
 
 
+# Prüft die Konfiguration, bevor der Adapter eine Verbindung zum Anbieter aufbauen kann.
 @pytest.mark.parametrize("options", [
     {"api_key": " "},
     {"model": ""},
@@ -387,6 +436,7 @@ def test_invalid_configuration_is_rejected_before_a_request(options):
         GeminiModel(**{"api_key": KEY, **options})
 
 
+# Prüft Schlüsselpflicht und Modellwahl bei der Konfiguration über Umgebungsvariablen.
 def test_environment_configuration_requires_a_key_and_honours_explicit_model(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     with pytest.raises(ValueError):
@@ -395,6 +445,7 @@ def test_environment_configuration_requires_a_key_and_honours_explicit_model(mon
     monkeypatch.setenv("GEMINI_MODEL", "gemini-3.8-flash")
     settings = {}
 
+    # Erfasst die Modellwahl des aus der Umgebung konfigurierten Adapters.
     def capture(self, **kwargs):
         settings.update(kwargs)
 

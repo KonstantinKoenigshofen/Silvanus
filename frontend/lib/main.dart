@@ -1,3 +1,6 @@
+// Startet Silvanus und richtet die gemeinsamen API-Dienste und die
+// WAV-Dateiauswahl ein.
+
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:file_picker/file_picker.dart';
@@ -14,13 +17,18 @@ void main() {
   runApp(const SilvanusApp());
 }
 
+/// Wurzel-Widget der Desktop-App, das Theme und Hauptansicht einbindet.
 class SilvanusApp extends StatefulWidget {
+  /// Erstellt das oberste Widget der Silvanus-App.
   const SilvanusApp({super.key});
 
+  /// Erzeugt den Zustand, der den gemeinsamen HTTP-Client während der App-Laufzeit verwaltet.
   @override
   State<SilvanusApp> createState() => _SilvanusAppState();
 }
 
+/// Verwaltet den gemeinsamen HTTP-Client und die API-Dienste über die
+/// App-Laufzeit.
 class _SilvanusAppState extends State<SilvanusApp> {
   late final http.Client _client;
 
@@ -30,6 +38,7 @@ class _SilvanusAppState extends State<SilvanusApp> {
   late final AnalysisApi _analysisApi;
   late final ChatApi _chatApi;
 
+  /// Richtet den HTTP-Client und die drei Backend-Dienste beim Start der Oberfläche ein.
   @override
   void initState() {
     super.initState();
@@ -52,6 +61,7 @@ class _SilvanusAppState extends State<SilvanusApp> {
     );
   }
 
+  /// Schließt den gemeinsamen HTTP-Client, wenn die App-Oberfläche abgebaut wird.
   @override
   void dispose() {
     // Gemeinsamen HTTP-Client sauber schließen
@@ -93,6 +103,7 @@ class _SilvanusAppState extends State<SilvanusApp> {
     return (filename: file.name, bytes: bytes);
   }
 
+  /// Baut die Material-App mit ihrem Theme und dem Startbildschirm für Daten und Chat auf.
   @override
   Widget build(BuildContext context) {
     return MaterialApp(

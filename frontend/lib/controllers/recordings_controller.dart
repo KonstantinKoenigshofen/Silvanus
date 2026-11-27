@@ -1,4 +1,5 @@
-import 'dart:async';
+// Koordiniert Aufnahmenliste, Upload, Löschung und Analyseaktionen für die
+// Datenansicht.
 
 import 'package:flutter/foundation.dart';
 
@@ -8,7 +9,9 @@ import '../services/recordings_api.dart';
 import '../services/analysis_api.dart';
 import '../services/api_request.dart';
 import '../services/audio_file_picker.dart';
+import 'analysis_observer.dart';
 
+/// Beschreibt den Stand des aktuellen Listenabrufs für die Datenansicht.
 enum RecordingsLoadStatus { idle, loading, ready, failed }
 
 /// Ein Abrufresultat mit interner Herkunfts- und Reihenfolgekennung.
@@ -19,6 +22,7 @@ class RecordingsLoadResult {
   final List<Recording>? recordings;
   final Object? error;
 
+  /// Verknüpft das Ergebnis eines Listenabrufs mit seinem Controller und seiner Abrufnummer.
   const RecordingsLoadResult._({
     required Object owner,
     required int version,
@@ -34,6 +38,8 @@ class RecordingUploadOutcome {
   final String? message;
   final ({String recordingId, String analysisAttemptId})? analysisToObserve;
 
+  /// Bündelt nach dem Upload Meldung, Nachladebedarf und eine eventuell zu beobachtende
+  /// Analyse.
   const RecordingUploadOutcome._({
     required this.shouldReload,
     this.message,
@@ -48,6 +54,7 @@ class AnalysisStartOutcome {
   final ({String recordingId, String? analysisAttemptId, bool reanalyze})?
   analysisToObserve;
 
+  /// Hält fest, was die View nach einem Startversuch anzeigen oder aktualisieren soll.
   const AnalysisStartOutcome._({
     required this.message,
     this.shouldReload = false,
@@ -58,10 +65,13 @@ class AnalysisStartOutcome {
 /// Die Oberfläche stellt die Löschfrage und liefert die Benutzerentscheidung.
 typedef ConfirmRecordingDeletion = Future<bool?> Function(Recording recording);
 
+/// Teilt der View nach einem Löschversuch die Meldung und den Bedarf zum
+/// Nachladen mit.
 class RecordingDeleteOutcome {
   final String message;
   final bool shouldReload;
 
+  /// Gibt der View die Löschmeldung und die Entscheidung zum Nachladen der Liste mit.
   const RecordingDeleteOutcome._({
     required this.message,
     required this.shouldReload,
@@ -76,6 +86,7 @@ class AnalysisResultsOutcome {
   final AnalysisResults? results;
   final String? message;
 
+  /// Ordnet Treffer oder Fehlermeldung dem Ergebnisabruf einer bestimmten Aufnahme zu.
   const AnalysisResultsOutcome._({
     required Object owner,
     required String recordingId,
@@ -87,20 +98,7 @@ class AnalysisResultsOutcome {
        _actionVersion = actionVersion;
 }
 
-/// Ein ausdrücklich registrierter Versuch erhält eine eigene laufende Kennung.
-class _ObservedAnalysis {
-  final int version;
-  final String? analysisAttemptId;
-  final bool awaitingProcessing;
-
-  const _ObservedAnalysis({
-    required this.version,
-    this.analysisAttemptId,
-    this.awaitingProcessing = false,
-  });
-}
-
-/// Verwaltet Datenabläufe und Analysebeobachtung; UI-Dialoge bleiben in der View.
+/// Verwaltet die Aufnahmenliste und Datenaktionen für die View.
 class RecordingsController extends ChangeNotifier {
   final RecordingsApi _api;
   final AnalysisApi? _analysisApi;
@@ -116,19 +114,21 @@ class RecordingsController extends ChangeNotifier {
   final Set<String> _startingAnalysisIds = {};
   final Set<String> _deletingRecordingIds = {};
   final Map<String, int> _resultActionVersions = {};
-  final Map<String, _ObservedAnalysis> _observedAnalyses = {};
-  int _observationVersion = 0;
-  Timer? _analysisPollingTimer;
-  bool _isPolling = false;
+  late final AnalysisObserver _analysisObserver = AnalysisObserver(
+    pollRecordings: _pollAnalysisStatuses,
+  );
   String? _pollingErrorMessage;
 
+  /// Übernimmt die API-Dienste für Aufnahmedaten und Analysen.
   RecordingsController({required RecordingsApi api, AnalysisApi? analysisApi})
     : _api = api,
       _analysisApi = analysisApi;
 
+  /// Meldet, ob für diese Aufnahme noch eine Startanfrage aussteht.
   bool isStartingAnalysis(String recordingId) =>
       _startingAnalysisIds.contains(recordingId);
 
+  /// Fordert die Analyse dieser Aufnahme an und beobachtet den angenommenen Versuch.
   /// Vor Freigabe der HTTP-Sperre wird ein angenommener Versuch registriert.
   /// Die längere Pending-Sperre endet erst mit dem beobachteten Abschluss.
   Future<AnalysisStartOutcome?> startAnalysis(
@@ -192,6 +192,7 @@ class RecordingsController extends ChangeNotifier {
     }
   }
 
+  /// Meldet, ob gerade eine Datei ausgewählt oder hochgeladen wird.
   bool get isUploading => _isUploading;
 
   /// Führt Auswahl und Upload aus und registriert bestätigte Analyseaufträge.
@@ -261,17 +262,20 @@ class RecordingsController extends ChangeNotifier {
     }
   }
 
+  /// Prüft, ob ein Ergebnisabruf für eine noch vorhandene Aufnahme weiterhin gültig ist.
   bool _isResultsVersionCurrent(String recordingId, int version) =>
       !_disposed &&
       !isDeleting(recordingId) &&
       !isDeleted(recordingId) &&
       (_resultActionVersions[recordingId] ?? 0) == version;
 
-  /// Auch nach dem await in der View nochmals prüfen, bevor UI gezeigt wird.
+  /// Prüft vor dem Öffnen des Dialogs, ob die Treffer noch zur gültigen Anfrage gehören.
   bool isCurrentResults(AnalysisResultsOutcome outcome) =>
       identical(outcome._owner, this) &&
       _isResultsVersionCurrent(outcome._recordingId, outcome._actionVersion);
 
+  /// Fordert die Treffer einer Aufnahme an und bereitet Ergebnis oder Meldung für den Dialog
+  /// vor.
   Future<AnalysisResultsOutcome?> loadResults(String recordingId) async {
     final analysisApi = _analysisApi;
     if (analysisApi == null ||
@@ -297,6 +301,16 @@ class RecordingsController extends ChangeNotifier {
       final String message;
       if (error is ApiTimeoutException) {
         message = error.message;
+      } else if (error is AnalysisApiException &&
+          error.statusCode == 409 &&
+          error.code == 'invalid_stored_detection') {
+        final filename = recordingById(recordingId)?.filename;
+        final label = filename == null || filename.trim().isEmpty
+            ? recordingId
+            : filename;
+        message =
+            'Die Analyseergebnisse für „$label“ können nicht angezeigt werden. '
+            'Bei mindestens einem gespeicherten Treffer fehlt der Artname.';
       } else if (error is AnalysisApiException) {
         message = error.message;
       } else {
@@ -311,9 +325,11 @@ class RecordingsController extends ChangeNotifier {
     }
   }
 
+  /// Meldet, ob für die Aufnahme gerade die Löschbestätigung oder der Löschaufruf aussteht.
   bool isDeleting(String recordingId) =>
       _deletingRecordingIds.contains(recordingId);
 
+  /// Erkennt eine aktive Analyse anhand des Aufnahmezustands und der bekannten Versuchsdaten.
   bool _hasActiveAnalysis(Recording recording) {
     final attemptId = recording.currentAnalysisAttemptId;
     return recording.isAnalysisPending ||
@@ -322,7 +338,8 @@ class RecordingsController extends ChangeNotifier {
         isAnalysisPending(recording.id);
   }
 
-  // Ohne die eigene Dialog-/HTTP-Sperre: auch nach confirm erneut verwendbar.
+  /// Prüft Status, Analyseaktivität und Löschvermerk der Aufnahme. Der Controller kann den
+  /// Zustand nach der Rückfrage erneut prüfen, während die Löschaktion noch gesperrt ist.
   bool _hasDeletableState(Recording recording) {
     final knownRemovableStatus =
         recording.status == RecordingStatus.uploaded ||
@@ -332,6 +349,7 @@ class RecordingsController extends ChangeNotifier {
         !isDeleted(recording.id);
   }
 
+  /// Entscheidet, ob die Oberfläche für diese Aufnahme eine Löschung anbieten darf.
   bool canDeleteRecording(Recording recording) {
     if (_disposed || isDeleting(recording.id) || isDeleted(recording.id)) {
       return false;
@@ -406,9 +424,11 @@ class RecordingsController extends ChangeNotifier {
     }
   }
 
+  /// Zeigt an, ob der Controller den Abschluss einer Analyse für diese ID beobachtet.
   bool isAnalysisPending(String recordingId) =>
-      _observedAnalyses.containsKey(recordingId);
+      _analysisObserver.isPending(recordingId);
 
+  /// Liefert den Hinweis, falls der Analysestatus zuletzt nicht aktualisiert werden konnte.
   String? get pollingErrorMessage => _pollingErrorMessage;
 
   /// Registriert einen bestätigten Versuch ohne weiteren Start-POST.
@@ -427,147 +447,58 @@ class RecordingsController extends ChangeNotifier {
     }
   }
 
-  // Interne Aufrufer veröffentlichen ihren Gesamtzustand anschließend selbst.
+  /// Registriert den Versuch vor der Benachrichtigung über die gesamte Aktion.
   bool _observeAnalysis(
     String recordingId, {
     bool reanalyze = false,
     String? analysisAttemptId,
   }) {
     if (_disposed || isDeleted(recordingId)) return false;
-    final attemptId = analysisAttemptId != null && analysisAttemptId.isNotEmpty
-        ? analysisAttemptId
-        : null;
-    _observedAnalyses[recordingId] = _ObservedAnalysis(
-      version: ++_observationVersion,
-      analysisAttemptId: attemptId,
-      awaitingProcessing: reanalyze && attemptId == null,
-    );
-    // Ein gemeinsamer Timer fragt alle zwei Sekunden die Liste ab, solange Analysen
-    // beobachtet werden. Jeder Abruf kann mehrere Aufnahmen zugleich aktualisieren.
-    _analysisPollingTimer ??= Timer.periodic(
-      const Duration(seconds: 2),
-      (_) => unawaited(_pollAnalysisStatuses()),
+    _analysisObserver.observe(
+      recordingId,
+      reanalyze: reanalyze,
+      analysisAttemptId: analysisAttemptId,
     );
     return true;
   }
 
-  // Auch ein bereits vor dem Öffnen der App gestarteter Auftrag taucht in der
-  // Liste auf. Für solche Aufnahmen beginnt die Statusbeobachtung hier.
-  void _discoverAnalyses(List<Recording> recordings) {
-    for (final recording in recordings) {
-      if (!recording.isAnalysisPending || isAnalysisPending(recording.id)) {
-        continue;
+  Future<void> _pollAnalysisStatuses(
+    void Function(List<Recording>) reconcile,
+  ) async {
+    final result = await load(background: true);
+    if (result == null || !isCurrent(result)) return;
+
+    final error = result.error;
+    if (error != null) {
+      if (error is ApiTimeoutException) {
+        _pollingErrorMessage =
+            'Analysestatus konnte wegen einer Zeitüberschreitung nicht '
+            'aktualisiert werden. Die angezeigten Daten können veraltet sein. '
+            'Neuer Versuch erfolgt automatisch.';
+        notifyListeners();
+      } else {
+        debugPrint('Analysestatus konnte nicht aktualisiert werden: $error');
       }
-      // Einen aus Start/Upload bekannten Versuch nicht durch Listendaten ersetzen.
-      _observeAnalysis(
-        recording.id,
-        analysisAttemptId: recording.currentAnalysisAttemptId,
-      );
+      return;
     }
-  }
 
-  Future<void> _pollAnalysisStatuses() async {
-    if (_disposed || _isPolling || _observedAnalyses.isEmpty) return;
-    _isPolling = true;
-    final observationVersions = {
-      for (final entry in _observedAnalyses.entries)
-        entry.key: entry.value.version,
-    };
-
-    try {
-      final result = await load(background: true);
-      if (result == null || !isCurrent(result)) return;
-
-      final error = result.error;
-      if (error != null) {
-        if (error is ApiTimeoutException) {
-          _pollingErrorMessage =
-              'Analysestatus konnte wegen einer Zeitüberschreitung nicht '
-              'aktualisiert werden. Die angezeigten Daten können veraltet sein. '
-              'Neuer Versuch erfolgt automatisch.';
-          notifyListeners();
-        } else {
-          debugPrint('Analysestatus konnte nicht aktualisiert werden: $error');
-        }
-        return;
-      }
-
-      _pollingErrorMessage = null;
-      _reconcileAnalyses(result.recordings!, observationVersions);
-      // load() publiziert die Liste; jetzt auch Abschluss und Warnung publizieren.
-      notifyListeners();
-    } finally {
-      _isPolling = false;
-    }
-  }
-
-  void _reconcileAnalyses(
-    List<Recording> recordings,
-    Map<String, int> observationVersions,
-  ) {
-    final byId = {for (final recording in recordings) recording.id: recording};
-    for (final entry in _observedAnalyses.entries.toList()) {
-      final recordingId = entry.key;
-      final observed = entry.value;
-      // Ein vor Annahme dieses Versuchs gestarteter GET kann ihn nicht beenden.
-      if (observationVersions[recordingId] != observed.version) continue;
-
-      final recording = byId[recordingId];
-      if (recording == null) {
-        _observedAnalyses.remove(recordingId);
-        continue;
-      }
-      final expectedAttemptId = observed.analysisAttemptId;
-      if (expectedAttemptId != null) {
-        final currentAttemptId = recording.currentAnalysisAttemptId;
-        if (currentAttemptId != null && currentAttemptId.isNotEmpty) {
-          if (recording.isAnalysisPending &&
-              currentAttemptId != expectedAttemptId) {
-            _observedAnalyses[recordingId] = _ObservedAnalysis(
-              version: observed.version,
-              analysisAttemptId: currentAttemptId,
-            );
-          }
-          continue;
-        }
-        final completedAttemptId = recording.lastCompletedAnalysisAttemptId;
-        // Dieser GET begann nach Registrierung des Versuchs und ist noch aktuell.
-        // Sein Endstatus gilt auch, wenn ein anderer Client inzwischen weitere
-        // Versuche beendet hat. UUIDs haben keine zeitliche Reihenfolge; nur auf
-        // die eigene Abschlusskennung zu warten könnte daher endlos blockieren.
-        if (recording.isAnalysisFinished &&
-            completedAttemptId != null &&
-            completedAttemptId.isNotEmpty) {
-          _observedAnalyses.remove(recordingId);
-        }
-        continue;
-      }
-      if (observed.awaitingProcessing) {
-        if (recording.status == RecordingStatus.processing) {
-          _observedAnalyses[recordingId] = _ObservedAnalysis(
-            version: observed.version,
-          );
-        }
-        continue;
-      }
-      if (recording.isAnalysisFinished) {
-        _observedAnalyses.remove(recordingId);
-      }
-    }
-    _stopPollingIfIdle();
-  }
-
-  void _stopPollingIfIdle() {
-    if (_observedAnalyses.isNotEmpty) return;
-    _analysisPollingTimer?.cancel();
-    _analysisPollingTimer = null;
     _pollingErrorMessage = null;
+    reconcile(result.recordings!);
+    // load() publiziert die Liste; jetzt auch Abschluss und Warnung publizieren.
+    notifyListeners();
   }
 
+  /// Liefert den Ladezustand, nach dem die View zwischen Liste, Warteanzeige und Fehler
+  /// wechselt.
   RecordingsLoadStatus get status => _status;
+
+  /// Gibt der View die zuletzt übernommenen Aufnahmen für ihre Liste.
   List<Recording> get recordings => _recordings;
+
+  /// Liefert den Fehler des Listenabrufs, falls der Bestand nicht geladen werden konnte.
   Object? get error => _error;
 
+  /// Sucht im aktuell angezeigten Bestand die Aufnahme mit der gewünschten ID.
   Recording? recordingById(String id) {
     for (final recording in _recordings) {
       if (recording.id == id) return recording;
@@ -575,8 +506,10 @@ class RecordingsController extends ChangeNotifier {
     return null;
   }
 
+  /// Prüft, ob der Controller eine bestätigte Löschung für diese ID vermerkt hat.
   bool isDeleted(String id) => _deletedIds.contains(id);
 
+  /// Prüft Herkunft und Abrufnummer, bevor die View ein Ladeergebnis weiterverwendet.
   bool isCurrent(RecordingsLoadResult result) =>
       !_disposed &&
       identical(result._owner, this) &&
@@ -615,7 +548,7 @@ class RecordingsController extends ChangeNotifier {
       _status = RecordingsLoadStatus.ready;
       _error = null;
       // Nur aktuelle Listen dürfen neue serverseitige Aufträge entdecken.
-      _discoverAnalyses(_recordings);
+      _analysisObserver.discover(_recordings);
       final result = RecordingsLoadResult._(
         owner: this,
         version: version,
@@ -639,7 +572,8 @@ class RecordingsController extends ChangeNotifier {
     }
   }
 
-  /// Der synchron gesetzte Ladezustand sperrt auch gespeicherte alte Callbacks.
+  /// Lädt die Liste nach einem fehlgeschlagenen Abruf erneut. Der sofort gesetzte
+  /// Ladezustand verhindert, dass ein alter Callback einen zweiten Abruf startet.
   Future<RecordingsLoadResult?> retry() async {
     if (_disposed || _status != RecordingsLoadStatus.failed) return null;
     return load();
@@ -651,27 +585,29 @@ class RecordingsController extends ChangeNotifier {
     ++_loadVersion;
   }
 
-  /// Erst nach bestätigtem Löscherfolg aufrufen, nicht bei unklarem Transport.
+  /// Entfernt die bestätigt gelöschte Aufnahme aus der Liste, beendet ihre
+  /// Statusbeobachtung und entwertet ausstehende Abrufe für die Anzeige.
   void markDeleted(String id) {
     if (_disposed || !_deletedIds.add(id)) return;
     _resultActionVersions[id] = (_resultActionVersions[id] ?? 0) + 1;
     invalidateLoads();
-    _observedAnalyses.remove(id);
-    _stopPollingIfIdle();
+    _analysisObserver.forget(id);
+    if (!_analysisObserver.hasObservations) _pollingErrorMessage = null;
     _recordings = List<Recording>.unmodifiable(
       _recordings.where((recording) => recording.id != id),
     );
     notifyListeners();
   }
 
+  /// Prüft, ob die Abrufnummer noch zur jüngsten Anfrage dieses aktiven Controllers gehört.
   bool _accepts(int version) => !_disposed && version == _loadVersion;
 
+  /// Stoppt die Statusbeobachtung und verhindert Aktualisierungen nach dem Schließen der
+  /// Ansicht.
   @override
   void dispose() {
     _disposed = true;
-    _analysisPollingTimer?.cancel();
-    _analysisPollingTimer = null;
-    _observedAnalyses.clear();
+    _analysisObserver.dispose();
     _resultActionVersions.clear();
     _pollingErrorMessage = null;
     ++_loadVersion;

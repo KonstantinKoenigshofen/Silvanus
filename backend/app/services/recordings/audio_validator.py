@@ -1,3 +1,5 @@
+# Prüft beim Upload, ob sich die empfangene Datei als WAV lesen lässt.
+
 
 import wave
 from typing import BinaryIO
@@ -8,6 +10,7 @@ class InvalidAudioError(ValueError):
     pass
 
 
+# Prüft Endung und WAV-Inhalt und spult den Stream für das anschließende Speichern zurück.
 def validate_wav(
     filename: str | None,
     audio_stream: BinaryIO

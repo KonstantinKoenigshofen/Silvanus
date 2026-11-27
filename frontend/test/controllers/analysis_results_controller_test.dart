@@ -1,3 +1,6 @@
+// Prüft Ergebnisabrufe, Fehlermeldungen und den Umgang mit inzwischen
+// ungültigen Antworten.
+
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +15,7 @@ import 'package:frontend/services/recordings_api.dart';
 
 const _genericError = 'Analyseergebnisse konnten nicht angezeigt werden';
 
+// Erzeugt einen Beispiel-Ergebnisstand mit Modelltreffer und frei wählbarem Aufnahmestatus.
 AnalysisResults _snapshot(
   String id, {
   String status = 'done',
@@ -32,6 +36,7 @@ AnalysisResults _snapshot(
   ],
 });
 
+// Erzeugt eine Beispielzeile für die Aufnahmenliste, deren Status der Test vorgibt.
 Recording _row(
   String id, {
   String status = 'done',
@@ -45,16 +50,21 @@ Recording _row(
   'last_completed_analysis_attempt_id': completed,
 });
 
+/// Erkennt unerwartete Netzwerkaufrufe und beobachtet, wann der Testclient
+/// geschlossen wird.
 class _Client extends http.BaseClient {
   int sends = 0;
   int closes = 0;
 
+  // Meldet einen unerwarteten HTTP-Aufruf, damit der Test keine echte Netzwerkverbindung
+  // verwendet.
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) {
     sends++;
     return Future.error(StateError('Unerwarteter HTTP-Aufruf'));
   }
 
+  // Zählt das Schließen des Clients, damit der Test seine Lebensdauer überprüfen kann.
   @override
   void close() {
     closes++;
@@ -62,22 +72,28 @@ class _Client extends http.BaseClient {
   }
 }
 
+/// Hält einen Ergebnisabruf samt Aufnahme-ID bis zur simulierten Antwort offen.
 class _ResultsCall {
   final String id;
   final response = Completer<AnalysisResults>();
 
+  // Verknüpft die Aufnahme-ID mit der ausstehenden Antwort auf ihren Ergebnisabruf.
   _ResultsCall(this.id);
 }
 
+/// Liefert steuerbare Ergebnisstände und zählt unerwartete Analysestarts.
 class _AnalysisApi extends AnalysisApi {
   final results = <_ResultsCall>[];
   int resultCalls = 0;
   int starts = 0;
   Object? synchronousError;
 
+  // Konfiguriert die simulierte Analyse-API mit dem HTTP-Client des Tests.
   _AnalysisApi(_Client client)
     : super(client: client, baseUrl: Uri.parse('http://127.0.0.1:8000'));
 
+  // Registriert den Ergebnisabruf, damit der Test Zeitpunkt und Inhalt der Antwort bestimmen
+  // kann.
   @override
   Future<AnalysisResults> getDetections(String id) {
     resultCalls++;
@@ -88,6 +104,7 @@ class _AnalysisApi extends AnalysisApi {
     return call.response.future;
   }
 
+  // Zählt unerwartete Startanfragen beim reinen Abrufen von Analyseergebnissen.
   @override
   Future<String?> startAnalysis(String id, {bool reanalyze = false}) async {
     starts++;
@@ -95,13 +112,17 @@ class _AnalysisApi extends AnalysisApi {
   }
 }
 
+/// Simuliert Listenabruf und Löschung parallel zu einem laufenden
+/// Ergebnisabruf.
 class _RecordingsApi extends RecordingsApi {
   final gets = <Completer<List<Recording>>>[];
   final deletes = <Completer<void>>[];
   int uploads = 0;
 
+  // Verbindet die simulierte Aufnahmeverwaltung mit dem beobachtbaren Testclient.
   _RecordingsApi(_Client client) : super(client: client);
 
+  // Stellt einen steuerbaren Listenabruf bereit, den der Test mit einem Datenstand abschließt.
   @override
   Future<List<Recording>> getRecordings() {
     final response = Completer<List<Recording>>();
@@ -109,6 +130,7 @@ class _RecordingsApi extends RecordingsApi {
     return response.future;
   }
 
+  // Erfasst die Löschanforderung und lässt den Test ihren Abschluss steuern.
   @override
   Future<void> deleteRecording(String id) {
     final response = Completer<void>();
@@ -116,6 +138,7 @@ class _RecordingsApi extends RecordingsApi {
     return response.future;
   }
 
+  // Macht einen unerwarteten Upload während der Ergebnisprüfung sichtbar.
   @override
   Future<RecordingUploadResult> uploadRecording({
     required String filename,
@@ -126,6 +149,8 @@ class _RecordingsApi extends RecordingsApi {
   }
 }
 
+/// Stellt den Controller und seine Test-APIs für Ergebnisabrufe und
+/// Zustandswechsel bereit.
 class _Harness {
   final client = _Client();
   late final api = _RecordingsApi(client);
@@ -136,12 +161,14 @@ class _Harness {
   );
   bool _disposed = false;
 
+  // Gibt den Controller genau einmal frei, auch wenn der Test ihn bereits geschlossen hat.
   void disposeController() {
     if (_disposed) return;
     _disposed = true;
     controller.dispose();
   }
 
+  // Löst einen Listenabruf aus und beantwortet ihn mit den vorgegebenen Aufnahmen.
   Future<RecordingsLoadResult?> load(
     WidgetTester tester,
     List<Recording> rows,
@@ -156,6 +183,7 @@ class _Harness {
   }
 }
 
+// Sucht den noch offenen Ergebnisabruf für die vom Test angefragte Aufnahme.
 _ResultsCall _openResults(_Harness h) {
   expect(
     h.analysisApi.results,
@@ -167,12 +195,15 @@ _ResultsCall _openResults(_Harness h) {
   return call;
 }
 
+// Lässt Flutter anstehende Widget-Aktualisierungen und asynchrone Rückmeldungen verarbeiten.
 Future<void> _flush(WidgetTester tester) async {
   await tester.pump();
   await tester.pump();
   await tester.pump();
 }
 
+// Führt den Prüfabschnitt mit einem frischen Controller aus und räumt die Testressourcen danach
+// auf.
 Future<void> _withController(
   WidgetTester tester,
   Future<void> Function(_Harness h) check,
@@ -198,6 +229,8 @@ Future<void> _withController(
   }
 }
 
+// Lädt die Treffer einer Testaufnahme und schließt den Abruf mit einem gültigen Ergebnisstand
+// ab.
 Future<AnalysisResultsOutcome> _successfulResult(
   WidgetTester tester,
   _Harness h,
@@ -211,6 +244,7 @@ Future<AnalysisResultsOutcome> _successfulResult(
   return outcome!;
 }
 
+// Prüft, dass ein Ergebnisabruf die erwartete Meldung statt darstellbarer Treffer liefert.
 void _expectError(AnalysisResultsOutcome? outcome, String message) {
   expect(outcome, isNotNull);
   expect(outcome!.results, isNull);

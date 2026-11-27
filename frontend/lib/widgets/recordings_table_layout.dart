@@ -1,7 +1,10 @@
+// Hält Kopfzeile und Datenzeilen der Aufnahmentabelle im selben Spaltenraster.
+
 import 'package:flutter/material.dart';
 
 /// Kopfzeile und Datenzeilen verwenden dieselbe verfügbare Breite und Geometrie.
 class RecordingTableLayout {
+  /// Bündelt die gemeinsam genutzten Spaltenmaße und Layoutregeln auf Klassenebene.
   RecordingTableLayout._();
 
   static const double horizontalPadding = 20;
@@ -17,6 +20,7 @@ class RecordingTableLayout {
       width >= 1200 && MediaQuery.textScalerOf(context).scale(14) <= 18;
 }
 
+/// Richtet die fünf Zellen einer Zeile an den gemeinsamen Spaltenbreiten aus.
 class RecordingColumns extends StatelessWidget {
   final Widget file;
   final Widget type;
@@ -24,6 +28,7 @@ class RecordingColumns extends StatelessWidget {
   final Widget status;
   final Widget actions;
 
+  /// Übernimmt die fünf Inhalte, die unter den jeweiligen Tabellenüberschriften erscheinen.
   const RecordingColumns({
     super.key,
     required this.file,
@@ -33,6 +38,7 @@ class RecordingColumns extends StatelessWidget {
     required this.actions,
   });
 
+  /// Ordnet die Inhalte in den für Kopf und Zeilen gemeinsam festgelegten Spalten an.
   @override
   Widget build(BuildContext context) => Row(
     crossAxisAlignment: CrossAxisAlignment.center,
@@ -50,9 +56,12 @@ class RecordingColumns extends StatelessWidget {
   );
 }
 
+/// Zeigt die Spaltenüberschriften im selben Raster wie die Aufnahmen.
 class RecordingTableHeader extends StatelessWidget {
+  /// Erstellt die Kopfzeile der Aufnahmentabelle.
   const RecordingTableHeader({super.key});
 
+  /// Zeichnet die Spaltenüberschriften über der ausgerichteten Aufnahmenliste.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);

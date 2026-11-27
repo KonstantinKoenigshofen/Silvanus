@@ -1,3 +1,5 @@
+// Prüft, wie der HTTP-Client eine WAV-Datei als Upload an das Backend sendet.
+
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';

@@ -1,3 +1,6 @@
+# Konfiguriert den Windows-Build und die Installation des Runners und seiner
+# Flutter-Dateien.
+
 # Project-level configuration.
 cmake_minimum_required(VERSION 3.14)
 project(frontend LANGUAGES CXX)
@@ -37,6 +40,7 @@ add_definitions(-DUNICODE -D_UNICODE)
 # Be cautious about adding new options here, as plugins use this function by
 # default. In most cases, you should add new options to specific targets instead
 # of modifying this function.
+# Legt gemeinsame C++-Compileroptionen für das angegebene Windows-Buildziel fest.
 function(APPLY_STANDARD_SETTINGS TARGET)
   target_compile_features(${TARGET} PUBLIC cxx_std_17)
   target_compile_options(${TARGET} PRIVATE /W4 /WX /wd"4100")

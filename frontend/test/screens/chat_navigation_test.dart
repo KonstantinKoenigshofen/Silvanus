@@ -1,3 +1,6 @@
+// Prüft, ob Entwurf, laufende Frage und Antwort beim Wechsel in den
+// Datenbereich erhalten bleiben.
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -11,22 +14,26 @@ import 'package:frontend/services/chat_api.dart';
 import 'package:frontend/services/recordings_api.dart';
 import 'package:frontend/theme/silvanus_theme.dart';
 
+// Verpackt die vorgegebenen Daten als JSON-Antwort des simulierten HTTP-Servers.
 http.Response _json(Object body, [int status = 200]) => http.Response.bytes(
   utf8.encode(jsonEncode(body)),
   status,
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
 
+// Lässt Flutter anstehende Widget-Aktualisierungen und asynchrone Rückmeldungen verarbeiten.
 Future<void> _flush(WidgetTester tester) async {
   await tester.pump();
   await tester.pump();
 }
 
+// Wechselt im Test zur benannten Ansicht und verarbeitet die folgende UI-Aktualisierung.
 Future<void> _select(WidgetTester tester, String section) async {
   await tester.tap(find.byKey(ValueKey('navigation-$section')));
   await _flush(tester);
 }
 
+// Baut den Bildschirm mit beiden Ansichten und dem Testclient für den Navigationswechsel auf.
 Future<void> _mount(WidgetTester tester, http.Client client) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(1440, 900);

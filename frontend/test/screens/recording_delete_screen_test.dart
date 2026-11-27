@@ -1,3 +1,6 @@
+// Prüft Löschdialog, Sperren und Rückmeldungen beim Entfernen einer Aufnahme in
+// der Datenansicht.
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -10,12 +13,14 @@ import 'package:frontend/screens/recordings_screen.dart';
 import 'package:frontend/services/analysis_api.dart';
 import 'package:frontend/services/recordings_api.dart';
 
+// Verpackt die vorgegebenen Daten als JSON-Antwort des simulierten HTTP-Servers.
 http.Response _json(Object? body, [int status = 200]) => http.Response.bytes(
   utf8.encode(jsonEncode(body)),
   status,
   headers: {'content-type': 'application/json'},
 );
 
+// Erzeugt eine Beispielzeile für die Aufnahmenliste, deren Status der Test vorgibt.
 Map<String, dynamic> _row(
   String id,
   String status, {
@@ -29,28 +34,33 @@ Map<String, dynamic> _row(
   'last_completed_analysis_attempt_id': completedAttempt,
 };
 
+// Lässt Flutter anstehende Widget-Aktualisierungen und asynchrone Rückmeldungen verarbeiten.
 Future<void> _flush(WidgetTester tester) async {
   await tester.pump();
   await tester.pump();
   await tester.pump();
 }
 
+// Lässt die simulierte Uhr und die Dialoganimation im Widget-Test weiterlaufen.
 Future<void> _animate(WidgetTester tester) async {
   await _flush(tester);
   await tester.pump(const Duration(milliseconds: 250));
   await _flush(tester);
 }
 
+// Rückt die simulierte Uhr vor und verarbeitet die dadurch ausgelösten UI-Aktualisierungen.
 Future<void> _advance(WidgetTester tester, int seconds) async {
   await tester.pump(Duration(seconds: seconds));
   await _flush(tester);
 }
 
+// Findet die beschriftete Aktion für die Prüfung ihrer Anzeige oder Bedienbarkeit.
 Finder _action(String id, String label) => find.descendant(
   of: find.ancestor(of: find.text('$id.wav'), matching: find.byType(ListTile)),
   matching: find.widgetWithText(OutlinedButton, label),
 );
 
+// Prüft, dass sich für die gewählte Aufnahme keine Löschung auslösen lässt.
 void _expectDeleteBlocked(WidgetTester tester, String id) {
   final button = _action(id, 'Löschen');
   // Eine unzulässige Aktion darf ausgeblendet oder deaktiviert sein.
@@ -59,6 +69,7 @@ void _expectDeleteBlocked(WidgetTester tester, String id) {
   expect(tester.widget<OutlinedButton>(button).onPressed, isNull);
 }
 
+// Öffnet über die Aufnahmezeile den Bestätigungsdialog für die gewünschte Löschung.
 Future<void> _openDelete(WidgetTester tester, String id) async {
   final button = _action(id, 'Löschen');
   expect(button, findsOneWidget);
@@ -68,6 +79,7 @@ Future<void> _openDelete(WidgetTester tester, String id) async {
   expect(find.text('Aufnahme löschen?'), findsOneWidget);
 }
 
+// Bestätigt die Löschung über die Schaltfläche im Dialog.
 Future<void> _confirm(WidgetTester tester) async {
   final confirm = find.widgetWithText(FilledButton, 'Endgültig löschen');
   expect(confirm, findsOneWidget);
@@ -75,11 +87,13 @@ Future<void> _confirm(WidgetTester tester) async {
   await _animate(tester);
 }
 
+// Wechselt über die Navigation in den gewünschten Bereich.
 Future<void> _selectTab(WidgetTester tester, String label) async {
   await tester.tap(find.widgetWithText(TextButton, label));
   await _flush(tester);
 }
 
+// Legt die Fenstergröße für diesen Durchlauf des Widget-Tests fest.
 void _setSize(WidgetTester tester, double width, double height) {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, height);
@@ -87,6 +101,7 @@ void _setSize(WidgetTester tester, double width, double height) {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
+// Baut die Aufnahmeansicht mit der simulierten API für den angegebenen Prüfabschnitt auf.
 Future<void> _withScreen(
   WidgetTester tester,
   http.Client client,

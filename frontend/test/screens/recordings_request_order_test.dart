@@ -1,3 +1,6 @@
+// Prüft, wie die Datenansicht bei überlappenden Listenabrufen veraltete
+// Antworten erkennt.
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -14,12 +17,14 @@ const _refreshError =
     'Aufnahmen konnten nicht aktualisiert werden. '
     'Die angezeigten Daten können veraltet sein.';
 
+// Verpackt die vorgegebenen Daten als JSON-Antwort des simulierten HTTP-Servers.
 http.Response _json(Object body, [int status = 200]) => http.Response(
   jsonEncode(body),
   status,
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
 
+// Baut eine JSON-Aufnahme mit dem passenden Status für die simulierte Listenantwort.
 Map<String, dynamic> _recording(String id, String status) => {
   'id': id,
   'filename': '$id.wav',
@@ -30,6 +35,7 @@ Map<String, dynamic> _recording(String id, String status) => {
   'last_completed_analysis_attempt_id': status == 'done' ? 'attempt-$id' : null,
 };
 
+// Lässt Flutter anstehende Widget-Aktualisierungen und asynchrone Rückmeldungen verarbeiten.
 Future<void> _flush(WidgetTester tester) async {
   // Mehrere Frames lassen auch einen neuen FutureBuilder fertig aufbauen.
   for (var frame = 0; frame < 4; frame++) {
@@ -37,17 +43,20 @@ Future<void> _flush(WidgetTester tester) async {
   }
 }
 
+// Lässt ausstehende Animationen und Bildschirmaktualisierungen bis zum Stillstand laufen.
 Future<void> _settle(WidgetTester tester) => tester.pumpAndSettle(
   const Duration(milliseconds: 10),
   EnginePhase.sendSemanticsUpdate,
   const Duration(seconds: 1),
 );
 
+// Rückt die simulierte Uhr vor und verarbeitet die dadurch ausgelösten UI-Aktualisierungen.
 Future<void> _advance(WidgetTester tester, int seconds) async {
   await tester.pump(Duration(seconds: seconds));
   await _flush(tester);
 }
 
+// Findet den beschrifteten Aktionsknopf in der Zeile der angegebenen Aufnahme.
 Finder _button(String id, String label) => find.descendant(
   of: find.ancestor(of: find.text('$id.wav'), matching: find.byType(ListTile)),
   matching: find.widgetWithText(OutlinedButton, label),
@@ -55,6 +64,8 @@ Finder _button(String id, String label) => find.descendant(
 
 // GET 1: Anfangsliste. GET 2: verzögerter alter Poll.
 // GET 3: neuerer Abruf nach Upload. GET 4: nächster aktueller Poll.
+/// Liefert gezielt verspätete und aktuelle HTTP-Antworten für den
+/// Reihenfolgetest.
 class _Backend {
   final olderPoll = Completer<http.Response>();
   final Completer<http.Response>? reload;
@@ -66,16 +77,19 @@ class _Backend {
   var analysisPosts = 0;
   String? lastAnalysisPath;
 
+  // Verbindet den simulierten HTTP-Client mit den steuerbaren Antworten des Test-Backends.
   _Backend({this.reload, this.recovery, this.includeC = false}) {
     client = MockClient(_handle);
   }
 
+  // Erstellt eine neuere Listenansicht mit den für den Test vorgesehenen Aufnahmestatus.
   List<Map<String, dynamic>> freshRows({bool completed = false}) => [
     _recording('a', 'done'),
     _recording('b', completed ? 'done' : 'queued'),
     if (includeC) _recording('c', 'failed'),
   ];
 
+  // Ordnet den eingehenden Testanfragen passende oder bewusst verzögerte HTTP-Antworten zu.
   Future<http.Response> _handle(http.Request request) async {
     if (request.method == 'GET' && request.url.path == '/recordings') {
       gets++;
@@ -111,6 +125,8 @@ class _Backend {
   }
 }
 
+// Baut die Ansicht so auf, dass mehrere Listenabrufe für die Reihenfolgeprüfung offen bleiben
+// können.
 Future<void> _withOverlappingLoads(
   WidgetTester tester,
   _Backend backend,

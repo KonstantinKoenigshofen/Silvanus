@@ -13,5 +13,6 @@ TEST_PROVENANCE: AnalysisProvenance = {
 }
 
 
+# Baut aus beliebigen Testtreffern ein Analyseergebnis mit festgelegten Modellangaben.
 def analysis_result(detections: list[dict]) -> AnalysisResult:
     return {"detections": detections, "provenance": TEST_PROVENANCE}

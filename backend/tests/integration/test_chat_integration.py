@@ -1,3 +1,6 @@
+# Prüft den Chat-Endpunkt mit SQLite-Quellen, Analysevergleichen und optionaler
+# Gemini-Konfiguration.
+
 import hashlib
 import io
 import json
@@ -20,6 +23,7 @@ from app.services.agent.agent_service import AgentService
 from app.workers.analysis_worker import AnalysisWorker
 
 
+# Stellt für den Teststart eine kontrollierbare Analysequeue bereit.
 def _queue(monkeypatch):
     queue = Mock()
     queue.submit.return_value = True
@@ -27,6 +31,7 @@ def _queue(monkeypatch):
     return queue
 
 
+# Erzeugt eine gültige WAV-Datei im Speicher für den HTTP-Upload.
 def _wav():
     stream = io.BytesIO()
     with wave.open(stream, "wb") as output:
@@ -43,6 +48,8 @@ def test_chat_compares_old_and_new_success_with_their_original_settings(monkeypa
     _queue(monkeypatch)
 
     class Model:
+        # Simuliert die für den Vergleich nötigen Modellschritte und nennt die gelesenen
+        # Quellen.
         async def complete(self, *, messages, tools):
             if messages[-1].role == "user":
                 return ModelTurn(tool_calls=(ToolCall("list", "list_recordings", "{}"),))
@@ -55,6 +62,8 @@ def test_chat_compares_old_and_new_success_with_their_original_settings(monkeypa
     inference = Mock()
     worker = AnalysisWorker(inference, config.DB_PATH)
     with TestClient(main.app) as client:
+        # Lädt eine WAV hoch, speichert ein Ergebnis mit den vorgegebenen Modellangaben und
+        # liefert den API-Pfad der Aufnahme für den Vergleich.
         def analyze(filename, version, threshold):
             uploaded = client.post("/recordings", files={"file": (filename, _wav(), "audio/wav")}).json()
             inference.analyze_recording.return_value = {
@@ -77,6 +86,8 @@ def test_chat_compares_old_and_new_success_with_their_original_settings(monkeypa
         assert client.get(f"{old}/detections").json() == original
 
 
+# Prüft, dass Aufnahmeverwaltung und Statuscheck auch ohne konfigurierten Gemini-Schlüssel
+# laufen.
 def test_backend_without_a_gemini_key_keeps_health_upload_and_recordings_available(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     _queue(monkeypatch)
@@ -93,14 +104,18 @@ def test_backend_without_a_gemini_key_keeps_health_upload_and_recordings_availab
         assert client.get("/health").status_code == 200
 
 
+# Prüft, dass der Chatdienst erst bei einer Frage den aktuell eingestellten Datenbankpfad
+# erhält.
 def test_chat_factory_is_lazy_and_uses_the_current_database_path(monkeypatch, tmp_path):
     _queue(monkeypatch)
     paths = []
 
     class Service:
+        # Liefert die vorbereitete Antwort des Testdienstes an die Chatroute.
         async def ask(self, question):
             return AgentResponse("Antwort aus der Testumgebung.", ())
 
+    # Zeichnet den beim Aufbau des Chatdienstes verwendeten Datenbankpfad auf.
     def create_service(db_path):
         paths.append(db_path)
         return Service()
@@ -119,11 +134,14 @@ def test_chat_factory_is_lazy_and_uses_the_current_database_path(monkeypatch, tm
     assert paths == [changed_path]
 
 
+# Prüft am HTTP-Endpunkt, dass die Antwort echte SQLite-Quellen zitiert und die Daten
+# unverändert bleiben.
 def test_real_http_endpoint_reads_sqlite_and_returns_sources_without_changing_the_database(monkeypatch):
     _queue(monkeypatch)
     requests = []
     filename = "Amsel im Wald.wav"
 
+    # Beantwortet die simulierten Gemini-Aufrufe passend zu den übermittelten Werkzeugdaten.
     def handler(request):
         body = json.loads(request.content)
         requests.append(body)
@@ -173,6 +191,7 @@ def test_real_http_endpoint_reads_sqlite_and_returns_sources_without_changing_th
     assert "model_context" not in response.text
 
 
+# Prüft Zeitbudget und verzögerten Datenbankzugriff beim Erzeugen des Chatagenten.
 def test_factory_uses_the_chat_time_budget_and_construction_does_not_touch_database(monkeypatch, tmp_path):
     database = tmp_path / "must-stay-absent.db"
     settings = {}
@@ -180,6 +199,7 @@ def test_factory_uses_the_chat_time_budget_and_construction_does_not_touch_datab
     expected_service = object()
     monkeypatch.setattr(agent_factory.GeminiModel, "from_environment", classmethod(lambda cls: fake_model), raising=False)
 
+    # Hält die Argumente fest, mit denen die Factory den Agentendienst zusammenbaut.
     def construct_service(**kwargs):
         settings.update(kwargs)
         return expected_service
@@ -193,6 +213,7 @@ def test_factory_uses_the_chat_time_budget_and_construction_does_not_touch_datab
     assert not database.exists()
 
 
+# Prüft die lokale Fehlermeldung für einen fehlenden Schlüssel oder eine ungültige Modellangabe.
 @pytest.mark.parametrize("model", [None, ""])
 def test_missing_key_or_invalid_model_produces_a_local_configuration_error(monkeypatch, tmp_path, model):
     if model is None:

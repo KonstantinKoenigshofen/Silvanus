@@ -1,3 +1,6 @@
+# Koordiniert den Ablauf einer Chatfrage zwischen Sprachmodell und den zugelassenen
+# Lesewerkzeugen.
+
 import asyncio
 
 from app.services.agent.agent_protocol import (
@@ -37,7 +40,9 @@ erkläre diese Grenze. Belege Aussagen mit den tatsächlich gelieferten Quellen.
 """
 
 
+# Beantwortet eine Frage unter festen Aufrufgrenzen und prüft die angegebenen Quellen.
 class AgentService:
+    # Verbindet Modell und Lesewerkzeuge und prüft die Zeit- und Aufrufgrenzen pro Frage.
     def __init__(
         self,
         *,
@@ -62,6 +67,7 @@ class AgentService:
         self._max_tool_calls = max_tool_calls
         self._timeout_seconds = float(timeout_seconds)
 
+    # Prüft die Frage und startet ihre Bearbeitung mit einem gemeinsamen Zeitlimit.
     async def ask(self, question: str) -> AgentResponse:
         if not isinstance(question, str) or not question.strip() or len(question) > 4000:
             raise ValueError("Die Frage muss nicht leer sein und darf höchstens 4000 Zeichen enthalten.")
@@ -71,6 +77,7 @@ class AgentService:
         except asyncio.TimeoutError as error:
             raise AgentTimeoutError("Die Beantwortung der Frage hat zu lange gedauert.") from error
 
+    # Führt das Gespräch zwischen Modell und Lesewerkzeugen bis zur belegten Endantwort.
     async def _run(self, question: str) -> AgentResponse:
         # Jede Frage erhält ihren eigenen Verlauf und eigene Quellenkennungen. Der
         # in Flutter sichtbare Verlauf wird dem Modell bei einer neuen Frage nicht mitgeschickt.
@@ -123,6 +130,7 @@ class AgentService:
                 ))
         raise AgentLimitError("Die maximale Zahl der Modellschritte wurde erreicht.")
 
+    # Prüft, ob der Modellschritt gültige Werkzeugaufrufe oder eine fertige Antwort enthält.
     @staticmethod
     def _validate_turn(turn: ModelTurn) -> None:
         if (

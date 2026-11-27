@@ -1,14 +1,19 @@
+// Bindet die von der Flutter-Engine gerenderte Ansicht in das Windows-Fenster ein.
+
 #include "flutter_window.h"
 
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
 
+// Übernimmt das Dart-Projekt, das beim Anlegen des Fensters gestartet wird.
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
+// Beendet die Lebensdauer des Flutter-Fensterobjekts nach der Freigabe seiner Ansicht.
 FlutterWindow::~FlutterWindow() {}
 
+// Richtet die Flutter-Ansicht und ihre Plugins ein und zeigt das Fenster mit dem ersten Bild.
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
     return false;
@@ -41,6 +46,7 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
+// Gibt den Flutter-Controller beim Abbau des nativen Fensters frei.
 void FlutterWindow::OnDestroy() {
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -49,6 +55,8 @@ void FlutterWindow::OnDestroy() {
   Win32Window::OnDestroy();
 }
 
+// Leitet Windows-Nachrichten an Flutter weiter und aktualisiert die Schriften bei
+// Systemänderungen.
 LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,

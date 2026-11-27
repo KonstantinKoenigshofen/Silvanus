@@ -9,21 +9,25 @@ from tempfile import TemporaryDirectory
 from threading import Event, Lock
 import time
 
-from app.services.birdnet.process_tree import WindowsJob, terminate_process_tree
 from app.analysis_result import AnalysisResult
+from app.services.birdnet.birdnet_parser import BirdNETCsvError
+from app.services.birdnet.process_tree import WindowsJob, terminate_process_tree
 
 
 logger = logging.getLogger(__name__)
 
 
+# Meldet, dass die laufende BirdNET-Analyse abgebrochen wurde.
 class AnalysisCancelledError(RuntimeError):
     pass
 
 
+# Meldet einen fehlgeschlagenen BirdNET-Lauf im Inferenzprozess.
 class AnalysisProcessError(RuntimeError):
     pass
 
 
+# Lädt das akustische BirdNET-Modell im Kindprozess und baut den Analysedienst auf.
 def create_birdnet_service():
     # Dieser Aufruf findet im Kindprozess beim ersten Auftrag statt. Der API-Start lädt dadurch noch kein Modell.
     from app.services.birdnet.birdnet_service import BirdNETService, MODEL_TYPE, MODEL_FORMAT, MODEL_RUNTIME
@@ -32,6 +36,8 @@ def create_birdnet_service():
     return BirdNETService(model=birdnet.load(MODEL_TYPE, "2.4", MODEL_FORMAT, library=MODEL_RUNTIME))
 
 
+# Veröffentlicht eine JSON-Datei durch Umbenennen, sobald ihr Inhalt vollständig geschrieben
+# ist.
 def _write_json(path: Path, value) -> None:
     # Erst die fertige Datei bekommt ihren endgültigen Namen. Der andere Prozess
     # kann so beim Lesen keinen halb geschriebenen Auftrag oder Ergebnistext erwischen.
@@ -40,6 +46,7 @@ def _write_json(path: Path, value) -> None:
     staging.replace(path)
 
 
+# Verarbeitet im Kindprozess WAV-Pfade und legt die Ergebnisse für das Backend ab.
 def _serve(directory: str, service_factory) -> None:
     if os.name != "nt":
         os.setsid()
@@ -60,11 +67,14 @@ def _serve(directory: str, service_factory) -> None:
                 service = service_factory()
             analysis = service.analyze(path)
             _write_json(result, {"ok": True, "analysis": analysis})
+        except BirdNETCsvError as exc:
+            _write_json(result, {"ok": False, "error": str(exc)})
         except Exception:
             logger.exception("BirdNET-Analyse im separaten Prozess fehlgeschlagen")
             _write_json(result, {"ok": False})
 
 
+# Führt BirdNET in einem wiederverwendbaren, abbrechbaren Kindprozess aus.
 class ProcessBirdNETService:
     """One sequential caller; cancel() is safe from the shutdown thread.
 
@@ -73,6 +83,7 @@ class ProcessBirdNETService:
     tree and its private communication directory are discarded.
     """
 
+    # Bereitet Zeitlimit, Abbruchsignal und Modellfabrik für den späteren Kindprozess vor.
     def __init__(self, *, timeout_seconds=600.0, service_factory=create_birdnet_service):
         if (
             isinstance(timeout_seconds, bool)
@@ -88,10 +99,12 @@ class ProcessBirdNETService:
         self._job = None
         self._directory = None
 
+    # Liefert die Prozess-ID für den aktuell verwalteten Kindprozess, sofern einer existiert.
     @property
     def process_id(self):
         return self._process.pid if self._process is not None else None
 
+    # Startet bei Bedarf einen Kindprozess mit eigenem Ordner für Aufträge und Antworten.
     def _start(self):
         if self._process is not None and self._process.is_alive():
             return
@@ -106,6 +119,8 @@ class ProcessBirdNETService:
         if os.name == "nt":
             self._job = WindowsJob(process)
 
+    # Übergibt den WAV-Pfad an den Kindprozess und wartet bis zum Ergebnis, Abbruch oder
+    # Zeitlimit.
     def analyze(self, audio_path: Path) -> AnalysisResult:
         with self._lock:
             if self._cancelled.is_set():
@@ -128,7 +143,9 @@ class ProcessBirdNETService:
                         result = json.loads(result_path.read_text(encoding="utf-8"))
                         result_path.unlink()
                         if not result["ok"]:
-                            raise AnalysisProcessError("BirdNET-Analyse fehlgeschlagen")
+                            raise AnalysisProcessError(
+                                result.get("error", "BirdNET-Analyse fehlgeschlagen")
+                            )
                         return result["analysis"]
                     if not self._process.is_alive():
                         raise AnalysisProcessError("BirdNET-Prozess unerwartet beendet")
@@ -139,9 +156,11 @@ class ProcessBirdNETService:
                 self._discard()
                 raise
 
+    # Signalisiert einer laufenden Analyse, dass das Backend sie beenden möchte.
     def cancel(self):
         self._cancelled.set()
 
+    # Beendet den Prozessbaum und entfernt dessen temporäre Austauschdateien.
     def _discard(self):
         if self._process is not None:
             terminate_process_tree(self._process, self._job)
@@ -150,6 +169,7 @@ class ProcessBirdNETService:
             self._directory.cleanup()
             self._directory = None
 
+    # Fordert den Abbruch an und gibt die Ressourcen des Analysedienstes frei.
     def close(self):
         self.cancel()
         with self._lock:

@@ -1,3 +1,6 @@
+# Übersetzt das Agentenprotokoll in HTTP-Aufrufe an Gemini und wertet die
+# Modellantworten aus.
+
 import asyncio
 import json
 import os
@@ -34,10 +37,12 @@ _ANSWER_SCHEMA = {
 }
 
 
+# Erzeugt für den Gemini-Austausch JSON mit lesbaren Umlauten und endlichen Zahlen.
 def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False)
 
 
+# Erkennt doppelte Feldnamen beim Einlesen einer Modellantwort.
 def _unique_object(pairs):
     result = {}
     for key, value in pairs:
@@ -47,10 +52,12 @@ def _unique_object(pairs):
     return result
 
 
+# Verwirft nicht standardkonforme Zahlenwerte beim Lesen von JSON.
 def _reject_constant(value):
     raise ValueError("Nicht endliche JSON-Zahl")
 
 
+# Liest JSON und prüft, ob sich seine Inhalte mit endlichen Zahlen darstellen lassen.
 def _load_json(raw: str):
     result = json.loads(raw, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
     # Auch ein überlaufender JSON-Float wie 1e999 ist nicht endlich.
@@ -58,10 +65,12 @@ def _load_json(raw: str):
     return result
 
 
+# Prüft, ob eine Kennung als nicht leerer Text innerhalb der Längengrenze vorliegt.
 def _identifier(value) -> bool:
     return isinstance(value, str) and bool(value.strip()) and len(value) <= 200
 
 
+# Übersetzt Geminis Funktionsaufrufe in die Werkzeugaufrufe von Silvanus.
 def _calls(steps: list[dict]) -> tuple[ToolCall, ...]:
     result = []
     seen = set()
@@ -129,6 +138,7 @@ def _history(messages: tuple[AgentMessage, ...]) -> tuple[str, list[dict]]:
     return messages[0].content + "\n" + _FORMAT_INSTRUCTIONS, history
 
 
+# Übersetzt die Anbieterantwort in Werkzeugaufrufe oder eine Endantwort mit Quellenkennungen.
 def _model_turn(interaction) -> ModelTurn:
     if (
         not isinstance(interaction, dict)
@@ -178,6 +188,7 @@ def _model_turn(interaction) -> ModelTurn:
 class GeminiModel:
     """Stateless Gemini-Adapter; Werkzeuge führt ausschließlich AgentService aus."""
 
+    # Prüft die Gemini-Konfiguration und richtet den Adapter für die späteren HTTP-Anfragen ein.
     def __init__(
         self, *, api_key: str, model: str = DEFAULT_MODEL,
         request_timeout_seconds: float = 20.0,
@@ -198,6 +209,7 @@ class GeminiModel:
         self._timeout = float(request_timeout_seconds)
         self._transport = transport
 
+    # Liest Schlüssel und Modellwahl aus der Umgebung und erstellt den Gemini-Adapter.
     @classmethod
     def from_environment(cls):
         return cls(
@@ -224,6 +236,7 @@ class GeminiModel:
             # Providerfehler, Schlüssel und interne Details gehören nicht in die API-Antwort.
             raise AgentModelError(_PUBLIC_ERROR) from error
 
+    # Sendet einen Modellschritt an Gemini und liest die JSON-Antwort des Anbieters.
     async def _request(self, *, system_instruction, history, tools):
         # Ein POST pro Modellschritt, keine automatischen Wiederholungen/Fortsetzungen.
         async with httpx.AsyncClient(

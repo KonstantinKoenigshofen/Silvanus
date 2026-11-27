@@ -1,9 +1,12 @@
+# Prüft, ob der Worker bei Erfolg und Fehler die zugehörige Versuchskennung speichert.
+
 import pytest
 
 from tests.analysis_examples import analysis_result
 
 from app.repositories.analysis_job_repository import request_recording_analysis
 from app.repositories.recording_repository import create_recording, get_recording
+from app.repositories.schema_migrations import migrate_database
 from app.workers.analysis_worker import AnalysisWorker
 
 
@@ -11,6 +14,7 @@ from app.workers.analysis_worker import AnalysisWorker
 # deshalb ausdrücklich die Versuchs-ID, die der Worker beim Abschluss speichert.
 def test_worker_saves_attempt_id_after_success(tmp_path):
     db_path = tmp_path / "worker_attempt.sqlite"
+    migrate_database(db_path)
     create_recording(
         db_path=db_path,
         recording_id="recording-123",
@@ -22,6 +26,7 @@ def test_worker_saves_attempt_id_after_success(tmp_path):
     ) == "uploaded"
 
     class FakeAnalysisService:
+        # Liefert den kontrollierten Erfolg für den zu prüfenden Analyseversuch.
         def analyze_recording(self, recording_id):
             assert recording_id == "recording-123"
             recording = get_recording(db_path, recording_id)
@@ -43,8 +48,10 @@ def test_worker_saves_attempt_id_after_success(tmp_path):
     assert recording["analysis_queued_at"] is None
 
 
+# Prüft, dass der Worker auch bei einem Fehler die abgeschlossene Versuchs-ID speichert.
 def test_worker_saves_attempt_id_after_failure(tmp_path):
     db_path = tmp_path / "failed_worker_attempt.sqlite"
+    migrate_database(db_path)
     create_recording(
         db_path=db_path,
         recording_id="recording-456",
@@ -56,6 +63,7 @@ def test_worker_saves_attempt_id_after_failure(tmp_path):
     ) == "uploaded"
 
     class FailingAnalysisService:
+        # Löst den simulierten Analysefehler für die Abschlussprüfung aus.
         def analyze_recording(self, recording_id):
             assert recording_id == "recording-456"
             recording = get_recording(db_path, recording_id)

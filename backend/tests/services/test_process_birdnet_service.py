@@ -20,10 +20,13 @@ from app.services.birdnet.process_birdnet_service import (
 
 # Das Ersatzmodell läuft tatsächlich im Kindprozess. Über den Eingabepfad
 # wählt der Test ein Verhalten wie Hängenbleiben und beobachtet dann den echten Prozessabbruch.
+# Simuliert im Kindprozess verschiedene Analyseausgänge bis hin zum Prozessabsturz.
 class FakeAudioService:
+    # Initialisiert den Aufrufzähler des simulierten Dienstes im Kindprozess.
     def __init__(self):
         self.calls = 0
 
+    # Simuliert anhand der Eingabedatei eine erfolgreiche, hängende oder fehlerhafte Berechnung.
     def analyze(self, path):
         self.calls += 1
         if path.stem == "crash":
@@ -39,6 +42,7 @@ class FakeAudioService:
         return analysis_result(result * (20000 if path.stem == "large" else 1))
 
 
+# Wartet begrenzt darauf, dass die erwartete Prozessbedingung eintritt.
 def wait_for(predicate, timeout=5):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -48,10 +52,12 @@ def wait_for(predicate, timeout=5):
     assert predicate(), "Expected state was not reached in time"
 
 
+# Prüft anhand der Prozesskennungen, dass die überwachten Prozesse beendet wurden.
 def assert_processes_gone(pids):
     wait_for(lambda: all(not psutil.pid_exists(pid) for pid in pids))
 
 
+# Prüft verzögerten Prozessstart und Wiederverwendung des Modellzustands zwischen Aufnahmen.
 def test_process_is_lazy_and_reuses_model_service_between_recordings(tmp_path):
     service = ProcessBirdNETService(service_factory=FakeAudioService, timeout_seconds=5)
     try:
@@ -67,6 +73,8 @@ def test_process_is_lazy_and_reuses_model_service_between_recordings(tmp_path):
     assert_processes_gone([int(pid)])
 
 
+# Prüft, dass ein Timeout den gesamten Prozessbaum beendet und die nächste Analyse frisch
+# startet.
 def test_timeout_kills_entire_tree_and_next_recording_gets_a_fresh_process(tmp_path):
     service = ProcessBirdNETService(service_factory=FakeAudioService, timeout_seconds=2)
     try:
@@ -81,6 +89,8 @@ def test_timeout_kills_entire_tree_and_next_recording_gets_a_fresh_process(tmp_p
         service.close()
 
 
+# Prüft, dass die nächste Aufnahme nach einem Prozessabsturz oder Modellfehler bearbeitet werden
+# kann.
 @pytest.mark.parametrize("name", ["crash", "error"])
 def test_crash_or_inference_error_does_not_poison_next_analysis(tmp_path, name):
     service = ProcessBirdNETService(service_factory=FakeAudioService, timeout_seconds=5)
@@ -92,10 +102,12 @@ def test_crash_or_inference_error_does_not_poison_next_analysis(tmp_path, name):
         service.close()
 
 
+# Prüft, dass das Herunterfahren laufende Berechnungen abbricht und spätere Aufträge ablehnt.
 def test_shutdown_cancels_running_inference_and_rejects_later_work(tmp_path):
     service = ProcessBirdNETService(service_factory=FakeAudioService, timeout_seconds=60)
     errors = []
 
+    # Startet die blockierende Analyse im Hintergrund und hält den gemeldeten Abbruch fest.
     def analyze():
         try:
             service.analyze(tmp_path / "hang.wav")
@@ -120,6 +132,7 @@ def test_shutdown_cancels_running_inference_and_rejects_later_work(tmp_path):
         service.close()
 
 
+# Prüft, dass auch große Ergebnisse die Kommunikation mit dem Kindprozess nicht blockieren.
 def test_large_result_does_not_block_process_communication(tmp_path):
     service = ProcessBirdNETService(service_factory=FakeAudioService, timeout_seconds=5)
     try:
@@ -128,6 +141,7 @@ def test_large_result_does_not_block_process_communication(tmp_path):
         service.close()
 
 
+# Prüft die Ablehnung ungeeigneter Werte für das Analysezeitlimit.
 @pytest.mark.parametrize("timeout", [0, -1, float("nan"), float("inf"), True])
 def test_invalid_timeout_is_rejected(timeout):
     with pytest.raises(ValueError):

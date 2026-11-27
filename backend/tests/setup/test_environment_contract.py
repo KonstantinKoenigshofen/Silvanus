@@ -15,6 +15,7 @@ BACKEND = Path(__file__).resolve().parents[2]
 
 # Die Tests lesen die festgelegten Paketversionen ein und vergleichen sie mit
 # der installierten Umgebung. Das hilft, Importfehler von Fehlern im Anwendungscode zu unterscheiden.
+# Liest die festgelegten Paketversionen einschließlich der eingebundenen Anforderungsdateien.
 def locked_requirements(path: Path) -> dict[str, Requirement]:
     """Read our pinned requirements, including shared runtime requirements."""
     result = {}
@@ -41,12 +42,17 @@ def locked_requirements(path: Path) -> dict[str, Requirement]:
     return result
 
 
+# Prüft Referenzversion, vollständige Paketbindungen und die importierbare
+# Audio-Laufzeit.
 class EnvironmentContractTests(unittest.TestCase):
+    # Vergleicht die laufende Python-Version mit der für das Projekt festgelegten Version.
     def test_python_matches_documented_reference(self):
         reference = (BACKEND / ".python-version").read_text().strip()
         actual = ".".join(map(str, sys.version_info[:3]))
         self.assertEqual(actual, reference, "Use the documented reference Python")
 
+    # Prüft die Paketliste gegen die Importe der App und die dynamisch geladenen
+    # Laufzeitkomponenten.
     def test_runtime_covers_application_imports_and_optional_runtime_features(self):
         locked = locked_requirements(BACKEND / "requirements.txt")
         distributions = metadata.packages_distributions()
@@ -66,6 +72,7 @@ class EnvironmentContractTests(unittest.TestCase):
             self.assertIn(name, locked)
         self.assertNotIn("pytest", locked)
 
+    # Prüft exakte Paketversionen und die Vollständigkeit ihrer gegenseitigen Abhängigkeiten.
     def test_environments_are_fully_pinned_and_dependency_closed(self):
         for filename in ("requirements.txt", "requirements-dev.txt"):
             locked = locked_requirements(BACKEND / filename)
@@ -84,6 +91,7 @@ class EnvironmentContractTests(unittest.TestCase):
                         pinned = next(iter(locked[key].specifier)).version
                         self.assertIn(pinned, dependency.specifier, f"Incompatible dependency of {name}")
 
+    # Prüft die Audio-Importe der installierten Umgebung ohne Herunterladen von Modellgewichten.
     def test_audio_runtime_imports_without_downloading_a_model(self):
         for module in ("birdnet", "ai_edge_litert.interpreter", "soundfile", "scipy"):
             with self.subTest(module=module):

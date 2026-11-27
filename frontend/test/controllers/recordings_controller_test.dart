@@ -1,3 +1,6 @@
+// Prüft Laden, Wiederholen und Übernehmen von Listenabrufen im
+// Aufnahmen-Controller.
+
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -7,22 +10,29 @@ import 'package:frontend/controllers/recordings_controller.dart';
 import 'package:frontend/models/recording.dart';
 import 'package:frontend/services/recordings_api.dart';
 
+// Erstellt eine hochgeladene Beispielaufnahme mit der angegebenen ID.
 Recording _recording(String id) =>
     Recording.fromJson({'id': id, 'filename': '$id.wav', 'status': 'uploaded'});
 
+// Extrahiert die Aufnahme-IDs, um Inhalt und Reihenfolge einer Liste zu vergleichen.
 List<String> _ids(Iterable<Recording> recordings) =>
     recordings.map((recording) => recording.id).toList();
 
+/// Erkennt unerwartete Netzwerkaufrufe und beobachtet, wann der Testclient
+/// geschlossen wird.
 class _Client extends http.BaseClient {
   int sends = 0;
   int closes = 0;
 
+  // Meldet einen unerwarteten HTTP-Aufruf, damit der Test keine echte Netzwerkverbindung
+  // verwendet.
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) {
     sends++;
     return Future.error(StateError('Unerwarteter HTTP-Aufruf'));
   }
 
+  // Zählt das Schließen des Clients, damit der Test seine Lebensdauer überprüfen kann.
   @override
   void close() {
     closes++;
@@ -30,11 +40,15 @@ class _Client extends http.BaseClient {
   }
 }
 
+/// Stellt Listenabrufe bereit, die der Test in frei wählbarer Reihenfolge
+/// beantwortet.
 class _Api extends RecordingsApi {
   final requests = <Completer<List<Recording>>>[];
 
+  // Bindet die steuerbaren Listenabrufe an den HTTP-Client des Tests.
   _Api(_Client client) : super(client: client);
 
+  // Erfasst den Listenabruf und lässt den Test dessen Ergebnis oder Fehler liefern.
   @override
   Future<List<Recording>> getRecordings() {
     final request = Completer<List<Recording>>();
@@ -43,29 +57,35 @@ class _Api extends RecordingsApi {
   }
 }
 
+/// Stellt den Controller für erfolgreiche und fehlgeschlagene Listenabrufe
+/// bereit.
 class _Harness {
   final client = _Client();
   late final api = _Api(client);
   late final controller = RecordingsController(api: api);
   bool _disposed = false;
 
+  // Gibt den Controller genau einmal frei, auch wenn der Test ihn bereits geschlossen hat.
   void disposeController() {
     if (_disposed) return;
     _disposed = true;
     controller.dispose();
   }
 
+  // Räumt den Testcontroller auf und schließt den dazugehörigen HTTP-Client.
   void close() {
     disposeController();
     client.close();
   }
 
+  // Startet einen Listenabruf und schließt ihn mit den gewünschten Testaufnahmen ab.
   Future<RecordingsLoadResult?> succeed(List<Recording> recordings) async {
     final future = controller.load();
     api.requests.last.complete(recordings);
     return future;
   }
 
+  // Lässt den Listenabruf scheitern und gibt den ausgelösten Fehler für den Vergleich zurück.
   Future<Object> fail() async {
     final error = StateError('Backend nicht erreichbar');
     final future = controller.load();

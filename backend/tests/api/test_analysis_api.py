@@ -1,3 +1,6 @@
+# Prüft Analyseanforderungen und die HTTP-Antworten bei Aufnahmekonflikten oder
+# fehlender Queue.
+
 
 import sqlite3
 from unittest.mock import Mock
@@ -6,9 +9,7 @@ from unittest.mock import ANY
 from fastapi.testclient import TestClient
 
 from app import config, main
-from app.repositories.recording_repository import (
-    initialize_database,
-)
+from app.repositories.schema_migrations import migrate_database
 
 
 # Die Route soll den Auftrag annehmen, bevor ein Ergebnis vorliegt. Eine simulierte
@@ -19,7 +20,7 @@ def test_start_analysis_queues_uploaded_recording(
 ):
     # Arrange: Isolierte Testdatenbank
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     monkeypatch.setattr(config, "DB_PATH", db_path)
 
@@ -88,13 +89,14 @@ def test_start_analysis_queues_uploaded_recording(
 
 
 
+# Prüft, dass ein Startversuch für eine unbekannte Aufnahme HTTP 404 ergibt.
 def test_start_analysis_returns_404_for_missing_recording(
     tmp_path,
     monkeypatch,
 ):
     # Arrange
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     monkeypatch.setattr(config, "DB_PATH", db_path)
 
@@ -125,13 +127,14 @@ def test_start_analysis_returns_404_for_missing_recording(
 
 
 
+# Prüft, dass die API einen Start im falschen Aufnahmestatus ablehnt.
 def test_start_analysis_rejects_invalid_recording_status(
     tmp_path,
     monkeypatch,
 ):
     # Arrange
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     monkeypatch.setattr(config, "DB_PATH", db_path)
 
@@ -184,13 +187,14 @@ def test_start_analysis_rejects_invalid_recording_status(
     analysis_queue.submit.assert_not_called()
 
 
+# Prüft, dass ein bereits wartender Auftrag nicht ein zweites Mal eingereiht wird.
 def test_start_analysis_rejects_already_queued_recording(
     tmp_path,
     monkeypatch,
 ):
     # Arrange: Isolierte Datenbank
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     monkeypatch.setattr(config, "DB_PATH", db_path)
 
@@ -248,13 +252,14 @@ def test_start_analysis_rejects_already_queued_recording(
 
 
 
+# Prüft die Rückmeldung HTTP 503, wenn der Server keine Queue bereitstellt.
 def test_start_analysis_returns_503_when_queue_unavailable(
     tmp_path,
     monkeypatch,
 ):
     # Arrange: Isolierte Testdatenbank
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     monkeypatch.setattr(config, "DB_PATH", db_path)
 
@@ -317,13 +322,14 @@ def test_start_analysis_returns_503_when_queue_unavailable(
     assert status == "uploaded"
 
 
+# Prüft die Rückmeldung und den Datenbankstatus, wenn die Queue gerade beendet wird.
 def test_start_analysis_returns_503_when_queue_is_stopping(
     tmp_path,
     monkeypatch,
 ):
     # Arrange: Isolierte Datenbank
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     monkeypatch.setattr(config, "DB_PATH", db_path)
 
@@ -395,13 +401,14 @@ def test_start_analysis_returns_503_when_queue_is_stopping(
     assert status == "uploaded"
 
 
+# Prüft die Wiederholung eines fehlgeschlagenen älteren Datensatzes mit gespeicherten Treffern.
 def test_start_analysis_retries_failed_legacy_recording_with_previous_results(
     tmp_path,
     monkeypatch,
 ):
     # Arrange: Isolierte Testdatenbank
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     monkeypatch.setattr(config, "DB_PATH", db_path)
 

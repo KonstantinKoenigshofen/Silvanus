@@ -1,15 +1,88 @@
+# Prüft den HTTP-Abruf aktueller, früherer und noch nicht vorhandener Analysestände.
 
+
+import json
 import sqlite3
+from contextlib import closing
+from pathlib import Path
 
+import pytest
+from fastapi.exceptions import ResponseValidationError
 from fastapi.testclient import TestClient
 
 from app import config, main
-from app.repositories.recording_repository import (
-    initialize_database,
-)
+from app.repositories.schema_migrations import migrate_database
 from app.repositories.detection_repository import (
     create_detection,
 )
+from tests.analysis_examples import TEST_PROVENANCE
+
+
+def _contract_example(name: str) -> dict:
+    path = Path(__file__).resolve().parents[3] / "fixtures" / "analysis_results.json"
+    return json.loads(path.read_text(encoding="utf-8"))[name]
+
+
+def _seed_unversioned_results(species_name: str, confidence: float = 0.84) -> list[tuple]:
+    rows = [
+        ("detection-1", "legacy", "Erithacus rubecula_European Robin", 0.0, 3.0, 0.91),
+        ("detection-2", "legacy", species_name, 3.0, 6.0, confidence),
+    ]
+    with closing(sqlite3.connect(config.DB_PATH)) as db, db:
+        assert db.execute("PRAGMA user_version").fetchone() == (0,)
+        db.execute("""
+            CREATE TABLE recordings (
+                id TEXT PRIMARY KEY, filename TEXT NOT NULL, file_path TEXT NOT NULL,
+                status TEXT NOT NULL, uploaded_at TEXT NOT NULL, last_successful_analysis_at TEXT
+            )
+            """)
+        db.execute(
+            "INSERT INTO recordings VALUES (?, ?, ?, ?, ?, ?)",
+            ("legacy", "forest.wav", "legacy.wav", "done",
+             "2026-10-20T10:00:00Z", "2026-10-20T12:00:00Z"),
+        )
+        db.execute("""
+            CREATE TABLE detections (
+                id TEXT PRIMARY KEY, recording_id TEXT NOT NULL, species_name TEXT NOT NULL,
+                start_seconds REAL NOT NULL, end_seconds REAL NOT NULL, confidence REAL NOT NULL,
+                FOREIGN KEY (recording_id) REFERENCES recordings(id)
+            )
+            """)
+        db.executemany("INSERT INTO detections VALUES (?, ?, ?, ?, ?, ?)", rows)
+    return rows
+
+
+@pytest.mark.parametrize("species_name", ["", " \t\n ", " \t\ufeff "])
+def test_get_detections_reports_blank_species_in_migrated_recording(species_name):
+    stored = _seed_unversioned_results(species_name)
+
+    with TestClient(main.app) as client:
+        response = client.get("/recordings/legacy/detections")
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": {
+            "code": "invalid_stored_detection",
+            "recording_id": "legacy",
+            "message": (
+                "In den gespeicherten Analyseergebnissen fehlt bei "
+                "mindestens einem Treffer der Artname."
+            ),
+        },
+    }
+    with closing(sqlite3.connect(config.DB_PATH)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (1,)
+        assert db.execute("SELECT * FROM detections ORDER BY id").fetchall() == stored
+
+
+def test_get_detections_preserves_other_response_validation_errors():
+    _seed_unversioned_results("Parus major_Great Tit", confidence=1.5)
+
+    with TestClient(main.app) as client:
+        with pytest.raises(ResponseValidationError) as error:
+            client.get("/recordings/legacy/detections")
+
+    assert error.value.errors()[0]["loc"] == ("response", "detections", 1, "confidence")
 
 
 # Beim Lesen der Antworten auf results_state achten. Dieselbe leere Trefferliste
@@ -20,7 +93,7 @@ def test_get_detections_returns_successful_analysis_results(
 ):
     # Arrange: Isolierte SQLite-Datenbank
     db_path = tmp_path / "silvanus-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     monkeypatch.setattr(config, "DB_PATH", db_path)
 
@@ -71,33 +144,18 @@ def test_get_detections_returns_successful_analysis_results(
     # Assert: Erfolgreiche HTTP-Antwort
     assert response.status_code == 200
 
-    assert response.json() == {
-        "recording_id": recording_id,
-        "status": "done",
-        "analysis_provenance": None,
-        "last_successful_analysis_at": successful_at,
-        "results_state": "current",
-        "detections": [
-            {
-                "species_name": (
-                    "Erithacus rubecula_European Robin"
-                ),
-                "start_seconds": 0.0,
-                "end_seconds": 3.0,
-                "confidence": 0.91,
-            }
-        ],
-    }
+    assert response.json() == _contract_example("with_detection")
 
 
 
+# Prüft, dass ein fehlgeschlagener Folgeversuch die früheren Ergebnisse weiter abrufbar lässt.
 def test_get_detections_returns_previous_results_after_failed_reanalysis(
     tmp_path,
     monkeypatch,
 ):
     # Arrange
     db_path = tmp_path / "ecosense-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     monkeypatch.setattr(config, "DB_PATH", db_path)
 
@@ -166,12 +224,13 @@ def test_get_detections_returns_previous_results_after_failed_reanalysis(
     }
 
 
+# Prüft HTTP 404 beim Abfragen von Treffern einer unbekannten Aufnahme.
 def test_get_detections_returns_404_for_missing_recording(
     tmp_path,
     monkeypatch,
 ):
     db_path = tmp_path / "ecosense-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     monkeypatch.setattr(config, "DB_PATH", db_path)
 
@@ -186,12 +245,13 @@ def test_get_detections_returns_404_for_missing_recording(
         "detail": "Aufnahme nicht gefunden",
     }
 
+# Prüft, dass vor dem ersten erfolgreichen Lauf der Ergebniszustand none gemeldet wird.
 def test_get_detections_returns_none_before_first_analysis(
     tmp_path,
     monkeypatch,
 ):
     db_path = tmp_path / "ecosense-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     monkeypatch.setattr(config, "DB_PATH", db_path)
 
@@ -232,12 +292,13 @@ def test_get_detections_returns_none_before_first_analysis(
         "detections": [],
     }
 
+# Prüft, dass ein erfolgreicher Lauf ohne Treffer den Zustand current zurückgibt.
 def test_get_detections_returns_current_with_empty_results(
     tmp_path,
     monkeypatch,
 ):
     db_path = tmp_path / "ecosense-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     monkeypatch.setattr(config, "DB_PATH", db_path)
 
@@ -250,9 +311,10 @@ def test_get_detections_returns_current_with_empty_results(
             INSERT INTO recordings (
                 id, filename, file_path,
                 status, uploaded_at,
-                last_successful_analysis_at
+                last_successful_analysis_at,
+                analysis_provenance
             )
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 recording_id,
@@ -261,6 +323,7 @@ def test_get_detections_returns_current_with_empty_results(
                 "done",
                 "2026-10-20T10:00:00+00:00",
                 successful_at,
+                json.dumps(TEST_PROVENANCE),
             ),
         )
 
@@ -274,11 +337,4 @@ def test_get_detections_returns_current_with_empty_results(
 
     assert response.status_code == 200
 
-    assert response.json() == {
-        "recording_id": recording_id,
-        "status": "done",
-        "analysis_provenance": None,
-        "last_successful_analysis_at": successful_at,
-        "results_state": "current",
-        "detections": [],
-    }
+    assert response.json() == _contract_example("without_detections")

@@ -1,3 +1,5 @@
+// Stellt Quellen einer Chatantwort als aufklappbare Karten dar.
+
 import 'package:flutter/material.dart';
 
 import '../models/analysis_results.dart';
@@ -10,12 +12,14 @@ class ChatSources extends StatelessWidget {
   final int exchangeId;
   final List<ChatSource> sources;
 
+  /// Übernimmt die Quellen einer Antwort und die Kennung ihres Verlaufseintrags.
   const ChatSources({
     super.key,
     required this.exchangeId,
     required this.sources,
   });
 
+  /// Baut die aufklappbare Quellenliste zu dieser Chatantwort auf.
   @override
   Widget build(BuildContext context) {
     if (sources.isEmpty) {
@@ -52,11 +56,14 @@ class ChatSources extends StatelessWidget {
   }
 }
 
+/// Rendert die Angaben zu genau einer Quelle entsprechend ihrem Typ.
 class _SourceCard extends StatelessWidget {
   final ChatSource source;
 
+  /// Übernimmt den Beleg, dessen Einzelheiten die Karte darstellen soll.
   const _SourceCard({super.key, required this.source});
 
+  /// Zeichnet die Quellenkarte mit der Beschriftung und den Angaben ihrer Quellenart.
   @override
   Widget build(BuildContext context) {
     final label = switch (source.kind) {
@@ -147,6 +154,7 @@ class _SourceCard extends StatelessWidget {
   }
 }
 
+/// Stellt den Dateinamen als auswählbaren Text innerhalb der Quelle dar.
 Widget _filename(BuildContext context, String filename) => Padding(
   padding: const EdgeInsets.only(bottom: 8),
   child: SelectableText(
@@ -155,9 +163,11 @@ Widget _filename(BuildContext context, String filename) => Padding(
   ),
 );
 
+/// Setzt eine einzelne Textzeile mit Abstand zu den weiteren Quellenangaben.
 Widget _line(String text) =>
     Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(text));
 
+/// Beschriftet den Ergebnisstand einer Quelle als aktuell, früher oder noch fehlend.
 Widget _state(AnalysisResultsState state) => Padding(
   padding: const EdgeInsets.only(top: 4),
   child: Text(switch (state) {
@@ -167,6 +177,7 @@ Widget _state(AnalysisResultsState state) => Padding(
   }, style: const TextStyle(fontWeight: FontWeight.w600)),
 );
 
+/// Übersetzt den Aufnahmestatus in die Beschriftung der Quellenkarte.
 String _status(ChatRecordingSource source) => switch (source.status) {
   RecordingStatus.uploaded => 'Hochgeladen',
   RecordingStatus.queued => 'Eingereiht',
@@ -176,10 +187,13 @@ String _status(ChatRecordingSource source) => switch (source.status) {
   RecordingStatus.unknown => 'Unbekannt (${source.rawStatus})',
 };
 
+/// Formatiert einen Zahlenwert mit einer Nachkommastelle und deutschem Dezimaltrennzeichen.
 String _decimal(double value) => value.toStringAsFixed(1).replaceAll('.', ',');
 
+/// Formatiert den Zeitpunkt in der Ortszeit des Geräts für die Quellenanzeige.
 String _date(DateTime value) {
   final local = value.toLocal();
+  /// Füllt einstellige Datums- und Uhrzeitbestandteile mit einer führenden Null auf.
   String two(int number) => number.toString().padLeft(2, '0');
   return '${two(local.day)}.${two(local.month)}.${local.year} '
       '${two(local.hour)}:${two(local.minute)} (lokal)';

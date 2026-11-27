@@ -1,3 +1,5 @@
+// Implementiert Konsolenausgabe und die Übergabe von Windows-Startargumenten an Dart.
+
 #include "utils.h"
 
 #include <flutter_windows.h>
@@ -7,6 +9,7 @@
 
 #include <iostream>
 
+// Öffnet eine Konsole für die Ausgaben des Windows-Runners und der Flutter-Engine.
 void CreateAndAttachConsole() {
   if (::AllocConsole()) {
     FILE *unused;
@@ -21,6 +24,7 @@ void CreateAndAttachConsole() {
   }
 }
 
+// Liest die Startargumente für Dart aus der Windows-Kommandozeile.
 std::vector<std::string> GetCommandLineArguments() {
   // Windows liefert die Kommandozeile als UTF-16. Die Flutter-Engine
   // erwartet die Argumente aus main.cpp als UTF-8-Zeichenketten.
@@ -42,6 +46,7 @@ std::vector<std::string> GetCommandLineArguments() {
   return command_line_arguments;
 }
 
+// Wandelt einen UTF-16-Text von Windows in eine UTF-8-Zeichenkette für Flutter um.
 std::string Utf8FromUtf16(const wchar_t* utf16_string) {
   if (utf16_string == nullptr) {
     return std::string();

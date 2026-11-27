@@ -1,3 +1,5 @@
+// Prüft HTTP-Anfragen und Antworten für Analysestart und Ergebnisabruf.
+
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';

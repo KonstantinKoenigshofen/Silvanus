@@ -1,3 +1,6 @@
+// Prüft, wie der HTTP-Client die Aufnahmenliste abruft und in Dart-Objekte
+// umwandelt.
+
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';

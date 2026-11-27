@@ -1,3 +1,5 @@
+// Deklariert die Schnittstelle des nativen Fensters für den Flutter-Runner.
+
 #ifndef RUNNER_WIN32_WINDOW_H_
 #define RUNNER_WIN32_WINDOW_H_
 
@@ -14,15 +16,19 @@
 // Windows-Fensters. Die Dart-Oberfläche wird darin als Kindfenster eingebettet.
 class Win32Window {
  public:
+  // Startposition des Fensters vor der DPI-Skalierung.
   struct Point {
     unsigned int x;
     unsigned int y;
+    // Bündelt die beiden Koordinaten für die Position des Fensters.
     Point(unsigned int x, unsigned int y) : x(x), y(y) {}
   };
 
+  // Anfangsbreite und -höhe vor der DPI-Skalierung.
   struct Size {
     unsigned int width;
     unsigned int height;
+    // Bündelt Breite und Höhe für die anfängliche Fenstergröße.
     Size(unsigned int width, unsigned int height)
         : width(width), height(height) {}
   };

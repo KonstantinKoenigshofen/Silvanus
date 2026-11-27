@@ -1,3 +1,6 @@
+// Prüft den Erhalt der Datenansicht und ihrer laufenden Aktionen beim
+// Bereichswechsel.
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -13,12 +16,14 @@ import 'package:frontend/services/recordings_api.dart';
 const _chatPlaceholder = 'Der Chat ist noch nicht verfügbar.';
 const _chatScope = 'Fragen zu allen Gebieten und verfügbaren Daten.';
 
+// Verpackt die vorgegebenen Daten als JSON-Antwort des simulierten HTTP-Servers.
 http.Response _json(Object body, [int status = 200]) => http.Response(
   jsonEncode(body),
   status,
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
 
+// Erzeugt eine Beispielzeile für die Aufnahmenliste, deren Status der Test vorgibt.
 Map<String, dynamic> _row(
   String status, {
   String filename = 'forest.wav',
@@ -32,16 +37,19 @@ Map<String, dynamic> _row(
   'last_completed_analysis_attempt_id': completedAttempt,
 };
 
+// Lässt Flutter anstehende Widget-Aktualisierungen und asynchrone Rückmeldungen verarbeiten.
 Future<void> _flush(WidgetTester tester) async {
   await tester.pump();
   await tester.pump();
 }
 
+// Rückt die Testuhr bis zur nächsten Statusabfrage vor und verarbeitet deren Aktualisierungen.
 Future<void> _tick(WidgetTester tester, [int seconds = 2]) async {
   await tester.pump(Duration(seconds: seconds));
   await _flush(tester);
 }
 
+// Wählt den gewünschten Bereich über die sichtbare Navigation aus.
 Future<void> _selectSection(WidgetTester tester, String label) async {
   final section = find.widgetWithText(TextButton, label);
   expect(section, findsOneWidget);
@@ -49,6 +57,7 @@ Future<void> _selectSection(WidgetTester tester, String label) async {
   await _flush(tester);
 }
 
+// Baut die Aufnahmeansicht mit der simulierten API für den angegebenen Prüfabschnitt auf.
 Future<void> _withScreen(
   WidgetTester tester,
   http.Client client,

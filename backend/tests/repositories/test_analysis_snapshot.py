@@ -1,3 +1,6 @@
+# Prüft, ob der Ergebnisabruf auch bei parallelen Schreibvorgängen einen konsistenten
+# Stand liefert.
+
 
 import sqlite3
 from contextlib import closing
@@ -5,9 +8,7 @@ from contextlib import closing
 from tests.analysis_examples import TEST_PROVENANCE
 
 from app.repositories import analysis_repository
-from app.repositories.recording_repository import (
-    initialize_database,
-)
+from app.repositories.schema_migrations import migrate_database
 from app.repositories.detection_repository import (
     create_detection,
     list_detections,
@@ -15,12 +16,13 @@ from app.repositories.detection_repository import (
 
 
 
+# Prüft, dass Treffer und Status gemeinsam für dieselbe Aufnahme zurückgegeben werden.
 def test_snapshot_returns_metadata_and_detections_together(
     tmp_path,
 ):
     # Arrange
     db_path = tmp_path / "ecosense-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     recording_id = "recording-123"
     previous_success = "2026-10-19T12:00:00+00:00"
@@ -93,7 +95,7 @@ def test_snapshot_stays_consistent_during_concurrent_write(
 ):
     # Arrange: Isolierte Testdatenbank
     db_path = tmp_path / "ecosense-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     recording_id = "recording-123"
     old_timestamp = "2026-10-19T12:00:00+00:00"
@@ -161,6 +163,7 @@ def test_snapshot_stays_consistent_during_concurrent_write(
     writer_committed = False
 
     class InterleavingConnection(sqlite3.Connection):
+        # Schiebt beim Lesen der Analysedaten einen konkurrierenden Schreibvorgang ein.
         def execute(self, sql, parameters=()):
             nonlocal writer_committed
 
@@ -185,6 +188,7 @@ def test_snapshot_stays_consistent_during_concurrent_write(
 
             return cursor
 
+    # Öffnet die speziell für den zeitlich versetzten Datenbankzugriff vorbereitete Verbindung.
     def intercepted_connect(*args, **kwargs):
         return original_connect(
             *args,

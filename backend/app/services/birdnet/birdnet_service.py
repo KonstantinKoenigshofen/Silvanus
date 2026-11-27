@@ -1,3 +1,5 @@
+# Führt die BirdNET-Analyse einer WAV-Datei aus und liefert Treffer samt Herkunftsdaten.
+
 
 
 from importlib.metadata import version
@@ -16,6 +18,7 @@ MODEL_RUNTIME = "litert"
 class BirdNETService:
     """Führt BirdNET-Inferenz aus und verarbeitet die Ergebnisse."""
 
+    # Übernimmt das geladene Modell für die Vorhersagen auf WAV-Dateien.
     def __init__(self, model):
         self.model = model
 

@@ -1,3 +1,5 @@
+# Prüft den verzögerten Modellstart und die BirdNET-Konfiguration im Inferenzprozess.
+
 from unittest.mock import Mock
 
 import birdnet
@@ -30,6 +32,7 @@ def test_factory_builds_queue_without_loading_birdnet(tmp_path, monkeypatch):
     model_loader.assert_not_called()
 
 
+# Prüft die an den Modelllader übergebene BirdNET-Version, das Format und die Laufzeit.
 def test_child_factory_keeps_existing_birdnet_model_and_backend(monkeypatch):
     model = Mock()
     loader = Mock(return_value=model)

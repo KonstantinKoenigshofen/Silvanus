@@ -5,6 +5,7 @@ from pathlib import Path
 from threading import Thread
 
 
+# Reserviert die Datenbank für eine Backend-Instanz, solange ihr Worker darauf schreiben kann.
 @contextmanager
 def backend_instance_lock(db_path: Path, *, release_after=None):
     # Neben der Datenbank hält jede laufende Instanz eine Sperrdatei geöffnet.
@@ -34,6 +35,7 @@ def backend_instance_lock(db_path: Path, *, release_after=None):
         # Solange lifespan innerhalb dieses with-Blocks arbeitet, gehört die Datenbank dieser Instanz.
         yield
     finally:
+        # Hebt die Betriebssystem-Sperre auf und schließt die zugehörige Datei.
         def unlock_and_close():
             try:
                 if locked:
@@ -51,6 +53,7 @@ def backend_instance_lock(db_path: Path, *, release_after=None):
         # still alive. Do not allow a second backend to recover its jobs yet.
         barrier = release_after() if locked and release_after is not None else None
         if isinstance(barrier, Thread) and barrier.is_alive():
+            # Wartet auf das Ende des Workers und gibt die Datenbanksperre anschließend frei.
             def release_when_stopped():
                 barrier.join()
                 unlock_and_close()

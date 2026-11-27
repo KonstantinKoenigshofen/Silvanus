@@ -1,9 +1,13 @@
+// Prüft das Einlesen und Validieren von Chatantworten und ihren verschiedenen
+// Quellentypen.
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:frontend/models/analysis_results.dart';
 import 'package:frontend/models/chat_response.dart';
 import 'package:frontend/models/recording.dart';
 
+// Erzeugt JSON-Beispieldaten für eine zitierte Seite der Aufnahmenliste.
 Map<String, dynamic> _listSource() => {
   'source_id': 'S1',
   'kind': 'recording_list',
@@ -16,6 +20,7 @@ Map<String, dynamic> _listSource() => {
   },
 };
 
+// Erzeugt eine Beispielquelle mit den Metadaten einer einzelnen Aufnahme.
 Map<String, dynamic> _recordingSource({bool counts = true}) => {
   'source_id': 'S2',
   'kind': 'recording',
@@ -34,6 +39,7 @@ Map<String, dynamic> _recordingSource({bool counts = true}) => {
   },
 };
 
+// Erzeugt eine Beispielquelle für einen einzelnen BirdNET-Treffer.
 Map<String, dynamic> _detectionSource() => {
   'source_id': 'S3',
   'kind': 'detection',
@@ -49,11 +55,13 @@ Map<String, dynamic> _detectionSource() => {
   },
 };
 
+// Bündelt die vorgegebenen Quellen in einer simulierten Chatantwort.
 Map<String, dynamic> _response({List<dynamic>? sources}) => {
   'answer': '  BirdNET liefert einen Modellhinweis auf eine Amsel.\n',
   'sources': sources ?? [_listSource(), _recordingSource(), _detectionSource()],
 };
 
+// Greift auf die Nutzdaten einer Beispielquelle für gezielte Änderungen im Test zu.
 Map<String, dynamic> _data(Map<String, dynamic> source) =>
     source['data'] as Map<String, dynamic>;
 

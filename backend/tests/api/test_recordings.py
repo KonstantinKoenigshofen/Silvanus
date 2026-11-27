@@ -1,3 +1,6 @@
+# Prüft WAV-Upload, Größenlimit und Aufnahmeabfragen sowie das Bearbeiten von Zeit und
+# Ort.
+
 
 import io
 import wave
@@ -9,16 +12,23 @@ from app.main import app
 from unittest.mock import Mock
 
 from app import config, main
+from app.repositories.schema_migrations import migrate_database
 from app.workers.analysis_queue import AnalysisQueue
 
 
+# Stellt Upload-Tests eine verfügbare Analysequeue bereit.
 @pytest.fixture(autouse=True)
 def available_analysis_queue(monkeypatch):
     queue = Mock(spec=AnalysisQueue)
     queue.submit.return_value = True
     monkeypatch.setattr(main.app.state, "analysis_queue", queue, raising=False)
 
-client = TestClient(app)
+
+@pytest.fixture
+def client(prepared_database):
+    client = TestClient(app)
+    yield client
+    client.close()
 
 
 # Die Tests erzeugen selbst eine kleine lesbare WAV. Damit prüfen sie den
@@ -36,7 +46,8 @@ def create_test_wav():
     return buffer.getvalue()
 
 
-def test_upload_and_update_observation_context():
+# Prüft Aufnahmezeit und Ort vom Upload bis zur nachträglichen Änderung.
+def test_upload_and_update_observation_context(client):
     response = client.post(
         "/recordings",
         files={"file": ("morgen.wav", create_test_wav(), "audio/wav")},
@@ -60,17 +71,21 @@ def test_upload_and_update_observation_context():
     main.app.state.analysis_queue.submit.assert_called_once()
 
 
+# Prüft, dass ältere Aufnahmen nach der Migration um fehlende Beobachtungsdaten ergänzt werden
+# können.
 def test_old_observation_starts_unknown_and_can_be_completed_after_migration():
     with sqlite3.connect(config.DB_PATH) as db:
         db.execute("CREATE TABLE recordings (id TEXT PRIMARY KEY, filename TEXT, file_path TEXT, "
                    "status TEXT, uploaded_at TEXT, last_successful_analysis_at TEXT)")
         db.execute("INSERT INTO recordings VALUES ('old','old.wav','old.wav','done','upload','analysis')")
+    migrate_database(config.DB_PATH)
+    client = TestClient(app)
     path = "/recordings/old"
     row, = client.get("/recordings").json()
     assert row["recorded_at"] is None and row["location"] is None
     results = client.get(f"{path}/detections").json()
     assert client.patch(path, json={"recorded_at": "2025-06-11T05:30Z"}).status_code == 204
-    main.initialize_database(config.DB_PATH)
+    migrate_database(config.DB_PATH)
     detail = client.get(path).json()
     assert detail["recorded_at"] == "2025-06-11T05:30:00+00:00"
     assert (detail["location"], detail["status"], detail["uploaded_at"]) == (None, "done", "upload")
@@ -78,11 +93,13 @@ def test_old_observation_starts_unknown_and_can_be_completed_after_migration():
     main.app.state.analysis_queue.submit.assert_not_called()
 
 
+# Prüft, dass ungültige Beobachtungsdaten weder beim Upload noch beim Bearbeiten teilweise
+# gespeichert werden.
 @pytest.mark.parametrize("bad", [
     {"recorded_at": "2026-02-30T08:00Z"}, {"recorded_at": "2026-05-11T05:30"},
     {"recorded_at": "1778486400"}, {"location": "X" * 201},
 ])
-def test_invalid_context_never_saves_a_partial_upload_or_edit(bad):
+def test_invalid_context_never_saves_a_partial_upload_or_edit(client, bad):
     files = {"file": ("wald.wav", create_test_wav(), "audio/wav")}
     assert client.post("/recordings", files=files, data=bad).status_code == 422
     assert client.get("/recordings").json() == []
@@ -94,13 +111,15 @@ def test_invalid_context_never_saves_a_partial_upload_or_edit(bad):
     assert client.get(path).json() == before
 
 
-def test_context_patch_requires_an_existing_recording_and_only_allows_observation_fields():
+# Prüft, welche Felder einer vorhandenen Aufnahme über PATCH geändert werden dürfen.
+def test_context_patch_requires_an_existing_recording_and_only_allows_observation_fields(client):
     assert client.patch("/recordings/missing", json={"location": "Wiese"}).status_code == 404
     assert client.patch("/recordings/missing", json={"status": "done"}).status_code == 422
 
 
 
-def test_upload_wav_creates_recording(tmp_path, monkeypatch):
+# Prüft, dass ein gültiger WAV-Upload einen Aufnahmedatensatz anlegt.
+def test_upload_wav_creates_recording(client, tmp_path, monkeypatch):
     # Temporäres Speicherverzeichnis verwenden
     monkeypatch.setattr(
         "app.config.UPLOAD_DIR",
@@ -128,7 +147,8 @@ def test_upload_wav_creates_recording(tmp_path, monkeypatch):
 
 
 
-def test_upload_saves_file(tmp_path, monkeypatch):
+# Prüft, dass die übertragenen WAV-Daten tatsächlich auf der Festplatte landen.
+def test_upload_saves_file(client, tmp_path, monkeypatch):
     # Arrange: Temporäres Speicherverzeichnis festlegen
     monkeypatch.setattr(
         "app.config.UPLOAD_DIR",
@@ -160,13 +180,8 @@ def test_upload_saves_file(tmp_path, monkeypatch):
     assert saved_file.read_bytes() == wav_content
 
 
-def test_rejects_non_wav_file(tmp_path, monkeypatch):
-    # Arrange: Temporäres Speicherverzeichnis
-    monkeypatch.setattr(
-        "app.config.UPLOAD_DIR",
-        tmp_path,
-    )
-
+# Prüft die Zurückweisung eines Uploads mit ungeeigneter Dateiendung.
+def test_rejects_non_wav_file(client):
     # Act: Textdatei statt Audiodatei hochladen
     response = client.post(
         "/recordings",
@@ -183,16 +198,11 @@ def test_rejects_non_wav_file(tmp_path, monkeypatch):
     assert response.status_code == 400
 
     # Es darf keine Datei gespeichert worden sein
-    assert list(tmp_path.iterdir()) == []
+    assert list(config.UPLOAD_DIR.glob("*")) == []
 
 
-def test_rejects_fake_wav_file(tmp_path, monkeypatch):
-    # Arrange
-    monkeypatch.setattr(
-        "app.config.UPLOAD_DIR",
-        tmp_path
-    )
-
+# Prüft die Erkennung ungültiger Audiodaten trotz WAV-Endung.
+def test_rejects_fake_wav_file(client):
     fake_audio = b"Dies ist keine Audiodatei."
 
     # Act
@@ -211,18 +221,11 @@ def test_rejects_fake_wav_file(tmp_path, monkeypatch):
     assert response.status_code == 400
 
     # Es darf keine Datei gespeichert worden sein
-    assert list(tmp_path.iterdir()) == []
+    assert list(config.UPLOAD_DIR.glob("*")) == []
 
 
-def test_rejects_file_exceeding_size_limit(
-    tmp_path, monkeypatch
-):
-    # Arrange: Temporäres Speicherverzeichnis
-    monkeypatch.setattr(
-        "app.config.UPLOAD_DIR",
-        tmp_path
-    )
-
+# Prüft, dass eine Datei oberhalb des Upload-Limits abgelehnt wird.
+def test_rejects_file_exceeding_size_limit(client, monkeypatch):
     # Limit auf 1024 setzten (wegen weniger BEarbeiungszeit) und eine Datei über dem Limit erstellen
     monkeypatch.setattr(
         "app.config.MAX_UPLOAD_BYTES",
@@ -249,11 +252,12 @@ def test_rejects_file_exceeding_size_limit(
     assert response.status_code == 413
 
     # Keine Datei darf zurückbleiben
-    assert list(tmp_path.iterdir()) == []
+    assert list(config.UPLOAD_DIR.glob("*")) == []
 
 
 
 
+# Prüft, dass eine WAV am Größenlimit angenommen und ein Byte darüber abgelehnt wird.
 @pytest.mark.parametrize(
     "offset, expected_status",
     [
@@ -262,7 +266,7 @@ def test_rejects_file_exceeding_size_limit(
     ],
 )
 def test_upload_size_boundary(
-    tmp_path, monkeypatch, offset, expected_status
+    client, tmp_path, monkeypatch, offset, expected_status
 ):
     wav_content = create_test_wav()
 
@@ -303,7 +307,8 @@ def test_upload_size_boundary(
 
 
 
-def test_get_recording_after_upload():
+# Prüft, ob die gespeicherte Aufnahme über die beim Upload erhaltene ID abrufbar ist.
+def test_get_recording_after_upload(client):
     # Arrange: Gültige WAV-Datei hochladen
     upload_response = client.post(
         "/recordings",
@@ -336,7 +341,8 @@ def test_get_recording_after_upload():
     assert "uploaded_at" in data
 
     
-def test_get_recordings_returns_all_uploads():
+# Prüft, dass die Übersicht alle zuvor hochgeladenen Aufnahmen enthält.
+def test_get_recordings_returns_all_uploads(client):
     # Arrange: Zwei Aufnahmen hochladen
     recording_ids = []
 

@@ -1,3 +1,6 @@
+# Prüft, wann ein Analyseversuch wiederholt werden darf und welche Ergebnisse erhalten
+# bleiben.
+
 import sqlite3
 from unittest.mock import Mock
 
@@ -5,14 +8,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import config, main
-from app.api import analysis as analysis_api
 from app.repositories.analysis_job_repository import request_recording_analysis
 from app.repositories.detection_repository import create_detection, list_detections
 from app.repositories.recording_repository import create_recording, get_recording
+from app.services.recordings import analysis_request_service
 
 
 # Der gespeicherte Status entscheidet auch bei einem direkten API-Aufruf, ob
 # ein neuer Versuch erlaubt ist. Die Knöpfe in Flutter sind nur die erste Prüfung.
+# Legt eine Aufnahme mit früheren Treffern im gewünschten Status an und liest ihren
+# Ausgangszustand.
 def saved_recording(status):
     create_recording(config.DB_PATH, "one", "one.wav", config.UPLOAD_DIR / "one.wav")
     with sqlite3.connect(config.DB_PATH) as connection:
@@ -25,9 +30,10 @@ def saved_recording(status):
     return get_recording(config.DB_PATH, "one"), list_detections(config.DB_PATH, "one")
 
 
+# Prüft an den möglichen Einstiegspunkten, dass ein erfolgreicher Abschluss erhalten bleibt.
 @pytest.mark.parametrize("reanalyze", [False, True])
-@pytest.mark.parametrize("entry_point", ["api", "repository", "stale_api_read"])
-def test_successful_analysis_cannot_be_replaced(monkeypatch, reanalyze, entry_point):
+@pytest.mark.parametrize("entry_point", ["api", "repository", "stale_service_read"])
+def test_successful_analysis_cannot_be_replaced(prepared_database, monkeypatch, reanalyze, entry_point):
     before, detections = saved_recording("done")
     queue = Mock()
     queue.submit.return_value = True
@@ -38,10 +44,10 @@ def test_successful_analysis_cannot_be_replaced(monkeypatch, reanalyze, entry_po
             config.DB_PATH, "one", "new", reanalyze=reanalyze
         ) is None
     else:
-        if entry_point == "stale_api_read":
+        if entry_point == "stale_service_read":
             # Der Vorababruf sieht noch einen zulässigen Stand; maßgeblich ist
             # die atomare Entscheidung auf dem inzwischen erfolgreichen Datensatz.
-            monkeypatch.setattr(analysis_api, "find_recording", lambda *_: {
+            monkeypatch.setattr(analysis_request_service, "get_recording", lambda *_: {
                 **before, "status": "failed" if reanalyze else "uploaded"
             })
         response = TestClient(main.app).post(
@@ -54,7 +60,8 @@ def test_successful_analysis_cannot_be_replaced(monkeypatch, reanalyze, entry_po
     assert list_detections(config.DB_PATH, "one") == detections
 
 
-def test_failed_analysis_remains_retryable_without_changing_previous_results(monkeypatch):
+# Prüft, dass ein neuer Versuch nach einem Fehler die früheren Treffer beim Einreihen bewahrt.
+def test_failed_analysis_remains_retryable_without_changing_previous_results(prepared_database, monkeypatch):
     before, detections = saved_recording("failed")
     queue = Mock()
     queue.submit.return_value = True

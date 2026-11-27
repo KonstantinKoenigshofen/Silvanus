@@ -1,3 +1,6 @@
+# Prüft, ob Treffer, Status und Zeitpunkt beim Analyseabschluss gemeinsam gespeichert
+# werden.
+
 import sqlite3
 from datetime import datetime
 
@@ -12,6 +15,7 @@ from app.repositories.analysis_job_repository import (
 from app.repositories.analysis_repository import complete_recording_analysis
 from app.repositories.detection_repository import create_detection, list_detections
 from app.repositories.recording_repository import create_recording, get_recording
+from app.repositories.schema_migrations import migrate_database
 
 
 OLD_TIMESTAMP = "2026-10-18T12:00:00+00:00"
@@ -25,6 +29,7 @@ OLD_DETECTION = {
 
 def prepare_running_reanalysis(db_path):
     """Fehlgeschlagenen Altbestand mit früheren Ergebnissen erneut anfordern."""
+    migrate_database(db_path)
     create_recording(
         db_path=db_path,
         recording_id="recording-123",
@@ -89,6 +94,8 @@ def test_complete_analysis_updates_results_status_and_timestamp(tmp_path):
     assert completed_at > datetime.fromisoformat(OLD_TIMESTAMP)
 
 
+# Prüft, dass ein Fehler beim Abschluss weder Teilergebnisse noch einen falschen Erfolgsstatus
+# hinterlässt.
 def test_complete_analysis_rolls_back_on_error(tmp_path):
     db_path = tmp_path / "silvanus-test.db"
     prepare_running_reanalysis(db_path)
@@ -123,6 +130,7 @@ def test_complete_analysis_rolls_back_on_error(tmp_path):
     assert get_recording(db_path, "recording-123") == recording_before
 
 
+# Prüft, dass sich eine Analyse auch ohne Treffer erfolgreich abschließen lässt.
 def test_complete_analysis_with_no_detections(tmp_path):
     db_path = tmp_path / "silvanus-test.db"
     prepare_running_reanalysis(db_path)
@@ -147,6 +155,7 @@ def test_complete_analysis_with_no_detections(tmp_path):
     assert completed_at > datetime.fromisoformat(OLD_TIMESTAMP)
 
 
+# Prüft, dass ein Abschluss nur für eine aktuell laufende Analyse zulässig ist.
 @pytest.mark.parametrize("initial_status", ["uploaded", "queued", "done", "failed"])
 def test_complete_analysis_rejects_invalid_status(tmp_path, initial_status):
     db_path = tmp_path / "silvanus-test.db"
@@ -171,6 +180,7 @@ def test_complete_analysis_rejects_invalid_status(tmp_path, initial_status):
     assert get_recording(db_path, "recording-123") == recording_before
 
 
+# Prüft, dass der Abschluss eines alten Versuchs den aktuellen Datenstand bewahrt.
 def test_complete_analysis_rejects_stale_attempt_without_changes(tmp_path):
     db_path = tmp_path / "silvanus-test.db"
     prepare_running_reanalysis(db_path)

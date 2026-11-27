@@ -1,3 +1,6 @@
+# Prüft das strukturierte Gemini-Antwortschema und die lokalen Grenzen für
+# Antwortfelder.
+
 import asyncio
 import json
 
@@ -15,6 +18,7 @@ MESSAGES = (
 )
 
 
+# Erzeugt eine Anbieterantwort mit vorgegebenem Text und Quellenkennungen.
 def _response(answer, source_ids):
     return httpx.Response(200, json={
         "status": "completed",
@@ -31,6 +35,7 @@ def _response(answer, source_ids):
     })
 
 
+# Lässt den Adapter einen Modellschritt über den simulierten HTTP-Dienst ausführen.
 def _complete(handler):
     model = GeminiModel(
         api_key="not-a-real-api-key",
@@ -39,6 +44,7 @@ def _complete(handler):
     return asyncio.run(model.complete(messages=MESSAGES, tools=TOOL_DEFINITIONS))
 
 
+# Sammelt die Feldnamen eines verschachtelten Schemas für die Strukturprüfung.
 def _schema_keys(value):
     if isinstance(value, dict):
         for key, child in value.items():
@@ -54,6 +60,7 @@ def _schema_keys(value):
 def test_provider_answer_schema_keeps_structure_without_size_constraints():
     requests = []
 
+    # Erfasst das gesendete Antwortschema und liefert die vorbereitete Anbieterantwort.
     def handler(request):
         requests.append(request)
         return _response("Der Bestand ist leer.", [])
@@ -74,6 +81,7 @@ def test_provider_answer_schema_keeps_structure_without_size_constraints():
     assert {"minLength", "maxLength", "maxItems"}.isdisjoint(_schema_keys(schema))
 
 
+# Prüft die Annahme von Antwortdaten genau an den lokalen Größenobergrenzen.
 @pytest.mark.parametrize("answer,source_ids", [
     pytest.param("🌳" * 12000, [], id="answer-12000-codepoints"),
     pytest.param("Antwort.", [f"S{number}" for number in range(1000)], id="sources-1000"),
@@ -86,6 +94,7 @@ def test_local_validation_accepts_exact_limits(answer, source_ids):
     assert turn.source_ids == tuple(source_ids)
 
 
+# Prüft, dass überlange Texte oder Quellenlisten bei der lokalen Validierung scheitern.
 @pytest.mark.parametrize("answer,source_ids", [
     pytest.param("🌳" * 12001, [], id="answer-12001-codepoints"),
     pytest.param("Antwort.", [f"S{number}" for number in range(1001)], id="sources-1001"),

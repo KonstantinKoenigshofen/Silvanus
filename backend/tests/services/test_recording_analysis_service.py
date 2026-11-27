@@ -1,3 +1,6 @@
+# Prüft die Zuordnung von Aufnahme und WAV-Datei sowie Rückgabe und Fehler der
+# Audioanalyse.
+
 
 import pytest
 import sqlite3
@@ -5,9 +8,7 @@ from unittest.mock import Mock
 
 from tests.analysis_examples import analysis_result
 
-from app.repositories.recording_repository import (
-    initialize_database,
-)
+from app.repositories.schema_migrations import migrate_database
 from app.repositories.detection_repository import (
     list_detections,
 )
@@ -16,6 +17,7 @@ from app.services.recordings.recording_analysis_service import (
 )
 
 
+# Legt die Metadaten für eine Testaufnahme mit dem vorgegebenen Audiopfad an.
 def insert_test_recording(db_path, recording_id, audio_path):
     with sqlite3.connect(db_path) as connection:
         connection.execute(
@@ -39,9 +41,10 @@ def insert_test_recording(db_path, recording_id, audio_path):
 
 
 
+# Prüft die Fehlermeldung bei der Analyse einer unbekannten Aufnahme.
 def test_analyze_unknown_recording(tmp_path):
     db_path = tmp_path / "test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     birdnet_service = Mock()
     service = RecordingAnalysisService(
@@ -59,9 +62,10 @@ def test_analyze_unknown_recording(tmp_path):
     birdnet_service.analyze.assert_not_called()
 
 
+# Prüft, wie der Dienst einen Fehler aus der BirdNET-Berechnung weitergibt.
 def test_analyze_recording_handles_birdnet_failure(tmp_path):
     db_path = tmp_path / "test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     recording_id = "recording-123"
     audio_path = tmp_path / f"{recording_id}.wav"
@@ -90,9 +94,10 @@ def test_analyze_recording_handles_birdnet_failure(tmp_path):
     assert list_detections(db_path, recording_id) == []
 
 
+# Prüft die Rückgabe einer erfolgreichen Analyse ohne erkannte Arten.
 def test_analyze_recording_with_no_detections(tmp_path):
     db_path = tmp_path / "test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     recording_id = "recording-123"
     audio_path = tmp_path / f"{recording_id}.wav"
@@ -121,12 +126,14 @@ def test_analyze_recording_with_no_detections(tmp_path):
 
 
     
+# Prüft, dass neue Treffer an den Aufrufer zurückgehen und die alten Daten zunächst erhalten
+# bleiben.
 def test_reanalysis_returns_new_results_without_saving(
     tmp_path,
 ):
     # Arrange
     db_path = tmp_path / "test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     recording_id = "recording-123"
     audio_path = tmp_path / f"{recording_id}.wav"
@@ -199,7 +206,7 @@ def test_analyze_recording_returns_detections_without_saving(
 ):
     # Arrange
     db_path = tmp_path / "ecosense-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     recording_id = "recording-123"
     audio_path = tmp_path / f"{recording_id}.wav"

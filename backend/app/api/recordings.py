@@ -1,16 +1,23 @@
+# Stellt Upload, Abruf, Bearbeitung und Löschung von Aufnahmen über HTTP bereit.
+
 from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, Response, UploadFile, status
 
 from app import config
-from app.api.analysis import enqueue_recording_analysis
 from app.api.recording_context import Location, RecordedAt, RecordingContextPatch
 from app.repositories.recording_repository import (
     create_recording,
     get_recording as find_recording,
     list_recordings,
     update_recording_context,
+)
+from app.services.recordings.analysis_request_service import (
+    AnalysisQueueUnavailable,
+    AnalysisRecordingNotFound,
+    AnalysisRequestConflict,
+    request_analysis,
 )
 from app.services.recordings.audio_validator import InvalidAudioError, validate_wav
 from app.services.recordings.file_storage import FileTooLargeError, save_recording
@@ -28,6 +35,7 @@ router = APIRouter(prefix="/recordings", tags=["Aufnahmen"])
 
 # Der Dekorator verknüpft Methode und URL mit der Funktion darunter. Ein POST
 # aus RecordingsApi.uploadRecording landet dadurch in upload_recording.
+# Prüft und speichert die hochgeladene WAV-Datei und stößt ihre erste Analyse an.
 @router.post("", status_code=201)
 def upload_recording(
     request: Request,
@@ -88,18 +96,16 @@ def upload_recording(
     }
 
     try:
-        analysis_attempt_id = enqueue_recording_analysis(
-            request,
+        analysis_attempt_id = request_analysis(
+            config.DB_PATH,
+            getattr(request.app.state, "analysis_queue", None),
             recording_id,
         )
-    except HTTPException as exc:
-        if exc.status_code not in (409, 503):
-            raise
-
+    except (AnalysisQueueUnavailable, AnalysisRecordingNotFound, AnalysisRequestConflict) as exc:
         response_data.update({
             "analysis_status": "not_queued",
             "analysis_attempt_id": None,
-            "analysis_error": str(exc.detail),
+            "analysis_error": str(exc),
         })
     else:
         response_data.update({
@@ -110,6 +116,7 @@ def upload_recording(
     return response_data
 
 
+# Löscht die Aufnahme samt Treffern und gibt bei Erfolg HTTP 204 zurück.
 @router.delete("/{recording_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_recording(recording_id: str) -> Response:
     try:
@@ -126,6 +133,7 @@ def remove_recording(recording_id: str) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+# Liefert die Metadaten und den aktuellen Analysestatus einer einzelnen Aufnahme.
 @router.get("/{recording_id}")
 def read_recording(recording_id: str):
 
@@ -151,6 +159,7 @@ def read_recording(recording_id: str):
     }
 
 
+# Übernimmt die ausdrücklich gesendeten Änderungen an Aufnahmezeit und Ort.
 @router.patch("/{recording_id}", status_code=status.HTTP_204_NO_CONTENT)
 def edit_recording_context(recording_id: str, context: RecordingContextPatch) -> Response:
     # Ein fehlendes Feld lässt den alten Wert stehen. Ein ausdrücklich gesendetes
@@ -163,6 +172,7 @@ def edit_recording_context(recording_id: str, context: RecordingContextPatch) ->
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+# Liefert die Aufnahmenliste, aus der Flutter den Datenbestand aufbaut.
 @router.get("")
 def read_recordings():
     return list_recordings(db_path=config.DB_PATH)

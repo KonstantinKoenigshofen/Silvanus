@@ -1,3 +1,6 @@
+// Prüft, wann die Oberfläche weitere Startaktionen für eine Aufnahme sperrt
+// oder freigibt.
+
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -8,26 +11,31 @@ import 'package:frontend/screens/recordings_screen.dart';
 import 'package:frontend/services/analysis_api.dart';
 import 'package:frontend/services/recordings_api.dart';
 
+// Verpackt die vorgegebenen Daten als JSON-Antwort des simulierten HTTP-Servers.
 http.Response _json(Object body, [int status = 200]) => http.Response(
   jsonEncode(body),
   status,
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
+// Erzeugt eine Beispielzeile für die Aufnahmenliste, deren Status der Test vorgibt.
 Map<String, dynamic> _row(String id, String status, {String? completed}) => {
   'id': id,
   'filename': '$id.wav',
   'status': status,
   'last_completed_analysis_attempt_id': completed,
 };
+// Findet den beschrifteten Aktionsknopf in der Zeile der angegebenen Aufnahme.
 Finder _button(String id, String label) => find.descendant(
   of: find.ancestor(of: find.text('$id.wav'), matching: find.byType(ListTile)),
   matching: find.widgetWithText(OutlinedButton, label),
 );
+// Lässt Flutter anstehende Widget-Aktualisierungen und asynchrone Rückmeldungen verarbeiten.
 Future<void> _flush(WidgetTester tester) async {
   await tester.pump();
   await tester.pump();
 }
 
+// Lässt ausstehende Animationen und Bildschirmaktualisierungen bis zum Stillstand laufen.
 Future<void> _settle(WidgetTester tester) async {
   await tester.pumpAndSettle(
     const Duration(milliseconds: 10),
@@ -36,11 +44,13 @@ Future<void> _settle(WidgetTester tester) async {
   );
 }
 
+// Rückt die simulierte Uhr vor und verarbeitet die dadurch ausgelösten UI-Aktualisierungen.
 Future<void> _advance(WidgetTester tester, int seconds) async {
   await tester.pump(Duration(seconds: seconds));
   await _settle(tester);
 }
 
+// Baut die Aufnahmeansicht mit der simulierten API für den angegebenen Prüfabschnitt auf.
 Future<void> _withScreen(
   WidgetTester tester,
   http.Client client,

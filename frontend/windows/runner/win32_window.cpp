@@ -1,3 +1,6 @@
+// Implementiert das native Fenster mit Größenanpassung, DPI-Skalierung und
+// Nachrichtenverarbeitung.
+
 #include "win32_window.h"
 
 #include <dwmapi.h>
@@ -33,12 +36,14 @@ using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
 
 // Scale helper to convert logical scaler values to physical using passed in
 // scale factor
+// Rechnet ein logisches Fenstermaß mit dem Skalierungsfaktor des Monitors in Pixel um.
 int Scale(int source, double scale_factor) {
   return static_cast<int>(source * scale_factor);
 }
 
 // Dynamically loads the |EnableNonClientDpiScaling| from the User32 module.
 // This API is only needed for PerMonitor V1 awareness mode.
+// Aktiviert die DPI-Anpassung des Fensterrahmens, wenn die Windows-Version sie unterstützt.
 void EnableFullDpiSupportIfAvailable(HWND hwnd) {
   HMODULE user32_module = LoadLibraryA("User32.dll");
   if (!user32_module) {
@@ -58,9 +63,11 @@ void EnableFullDpiSupportIfAvailable(HWND hwnd) {
 // Manages the Win32Window's window class registration.
 class WindowClassRegistrar {
  public:
+  // Verwendet die Standardfreigabe für das Objekt, das die Fensterklasse verwaltet.
   ~WindowClassRegistrar() = default;
 
   // Returns the singleton registrar instance.
+  // Liefert die gemeinsam genutzte Verwaltung der Windows-Fensterklasse.
   static WindowClassRegistrar* GetInstance() {
     if (!instance_) {
       instance_ = new WindowClassRegistrar();
@@ -77,6 +84,7 @@ class WindowClassRegistrar {
   void UnregisterWindowClass();
 
  private:
+  // Erlaubt das Anlegen der zentralen Klassenverwaltung nur innerhalb der Klasse.
   WindowClassRegistrar() = default;
 
   static WindowClassRegistrar* instance_;
@@ -86,6 +94,8 @@ class WindowClassRegistrar {
 
 WindowClassRegistrar* WindowClassRegistrar::instance_ = nullptr;
 
+// Registriert die Fensterklasse beim ersten Zugriff und liefert ihren Namen für die
+// Fenstererstellung.
 const wchar_t* WindowClassRegistrar::GetWindowClass() {
   if (!class_registered_) {
     WNDCLASS window_class{};
@@ -106,20 +116,24 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
   return kWindowClassName;
 }
 
+// Meldet die Fensterklasse bei Windows ab, wenn sie nicht mehr gebraucht wird.
 void WindowClassRegistrar::UnregisterWindowClass() {
   UnregisterClass(kWindowClassName, nullptr);
   class_registered_ = false;
 }
 
+// Zählt das neue Fensterobjekt für die gemeinsame Verwaltung der Fensterklasse.
 Win32Window::Win32Window() {
   ++g_active_window_count;
 }
 
+// Verringert die Zahl aktiver Fensterobjekte und gibt das native Fenster frei.
 Win32Window::~Win32Window() {
   --g_active_window_count;
   Destroy();
 }
 
+// Erzeugt das native Fenster mit Position und Größe passend zur Skalierung des Zielmonitors.
 bool Win32Window::Create(const std::wstring& title,
                          const Point& origin,
                          const Size& size) {
@@ -149,11 +163,13 @@ bool Win32Window::Create(const std::wstring& title,
   return OnCreate();
 }
 
+// Macht das erzeugte Windows-Fenster sichtbar.
 bool Win32Window::Show() {
   return ShowWindow(window_handle_, SW_SHOWNORMAL);
 }
 
 // static
+// Ordnet eingehende Windows-Nachrichten dem zugehörigen C++-Fensterobjekt zu.
 LRESULT CALLBACK Win32Window::WndProc(HWND const window,
                                       UINT const message,
                                       WPARAM const wparam,
@@ -173,6 +189,7 @@ LRESULT CALLBACK Win32Window::WndProc(HWND const window,
   return DefWindowProc(window, message, wparam, lparam);
 }
 
+// Verarbeitet Änderungen an Größe, Bildschirmauflösung, Fokus und Lebensdauer des Fensters.
 LRESULT
 Win32Window::MessageHandler(HWND hwnd,
                             UINT const message,
@@ -221,6 +238,7 @@ Win32Window::MessageHandler(HWND hwnd,
   return DefWindowProc(window_handle_, message, wparam, lparam);
 }
 
+// Gibt die Fensterressourcen frei und meldet nach dem letzten Fenster die gemeinsame Klasse ab.
 void Win32Window::Destroy() {
   OnDestroy();
 
@@ -233,6 +251,7 @@ void Win32Window::Destroy() {
   }
 }
 
+// Liest den beim Erstellen hinterlegten C++-Objektzeiger aus dem Windows-Fensterhandle.
 Win32Window* Win32Window::GetThisFromHandle(HWND const window) noexcept {
   return reinterpret_cast<Win32Window*>(
       GetWindowLongPtr(window, GWLP_USERDATA));
@@ -251,29 +270,36 @@ void Win32Window::SetChildContent(HWND content) {
   SetFocus(child_content_);
 }
 
+// Liefert den für Flutter nutzbaren Innenbereich des Fensters in Pixeln.
 RECT Win32Window::GetClientArea() {
   RECT frame;
   GetClientRect(window_handle_, &frame);
   return frame;
 }
 
+// Gibt das Windows-Handle des verwalteten Fensters zurück.
 HWND Win32Window::GetHandle() {
   return window_handle_;
 }
 
+// Bestimmt, ob das Schließen dieses Fensters die Nachrichtenschleife der Anwendung beendet.
 void Win32Window::SetQuitOnClose(bool quit_on_close) {
   quit_on_close_ = quit_on_close;
 }
 
+// Erlaubt abgeleiteten Fensterklassen, beim Anlegen ihren eigenen Inhalt einzurichten.
 bool Win32Window::OnCreate() {
   // No-op; provided for subclasses.
   return true;
 }
 
+// Bietet abgeleiteten Fensterklassen einen Aufräumschritt vor der Freigabe des nativen
+// Fensters.
 void Win32Window::OnDestroy() {
   // No-op; provided for subclasses.
 }
 
+// Passt die Darstellung des Fensterrahmens an die helle oder dunkle Windows-Einstellung an.
 void Win32Window::UpdateTheme(HWND const window) {
   DWORD light_mode;
   DWORD light_mode_size = sizeof(light_mode);

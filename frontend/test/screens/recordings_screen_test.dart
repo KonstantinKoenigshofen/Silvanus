@@ -1,3 +1,6 @@
+// Prüft Aufnahmenliste, Analyseaktionen und Ergebnisdialog im Zusammenspiel mit
+// simulierten APIs.
+
 
 import 'dart:convert';
 

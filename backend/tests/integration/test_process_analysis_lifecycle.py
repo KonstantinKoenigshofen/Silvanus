@@ -1,3 +1,6 @@
+# Prüft Zeitlimit und Herunterfahren des Inferenzprozesses im Zusammenspiel mit Worker
+# und SQLite.
+
 from contextlib import closing
 import os
 import sqlite3
@@ -13,6 +16,7 @@ from tests.analysis_examples import analysis_result
 from app.repositories.analysis_job_repository import request_recording_analysis, recover_analysis_jobs
 from app.repositories.detection_repository import create_detection, list_detections
 from app.repositories.recording_repository import create_recording, get_recording
+from app.repositories.schema_migrations import migrate_database
 from app.services.birdnet.process_birdnet_service import ProcessBirdNETService
 from app.services.recordings.recording_analysis_service import RecordingAnalysisService
 from app.services.backend_lock import backend_instance_lock
@@ -20,7 +24,10 @@ from app.workers.analysis_queue import AnalysisQueue
 from app.workers.analysis_worker import AnalysisWorker
 
 
+# Simuliert eine blockierende Analyse, gefolgt von einem regulären Ergebnis.
 class ControlledAudioService:
+    # Verzögert die Analyse der ersten Testaufnahme und liefert für die nächste bekannte
+    # Treffer.
     def analyze(self, path):
         if path.stem == "a":
             path.with_suffix(".started").write_text(str(os.getpid()))
@@ -29,6 +36,7 @@ class ControlledAudioService:
                  "end_seconds": 1.0, "confidence": 0.9}])
 
 
+# Wartet mit Zeitgrenze, bis die erwartete Bedingung im Hintergrund erfüllt ist.
 def wait_for(predicate, timeout=10):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -38,6 +46,7 @@ def wait_for(predicate, timeout=10):
     assert predicate(), "Expected database state was not reached"
 
 
+# Baut eine echte Queue mit steuerbarem Kindprozess und den Zeitlimits des Tests.
 def queue_for(db, timeout):
     inference = ProcessBirdNETService(service_factory=ControlledAudioService, timeout_seconds=timeout)
     worker = AnalysisWorker(RecordingAnalysisService(inference, db, db.parent), db)
@@ -45,8 +54,10 @@ def queue_for(db, timeout):
                          shutdown_grace_seconds=0.05, shutdown_timeout_seconds=5)
 
 
+# Bereitet zwei Analyseaufträge und das frühere Ergebnis der ersten Aufnahme vor.
 def saved_jobs(tmp_path):
     db = tmp_path / "test.db"
+    migrate_database(db)
     create_recording(db, "a", "a.wav", tmp_path / "a.wav")
     create_recording(db, "b", "b.wav", tmp_path / "b.wav")
     create_detection(db, "a", "previous result", 0, 1, 0.8)
@@ -79,6 +90,7 @@ def test_timeout_preserves_previous_results_and_processes_next_job(tmp_path):
         queue.stop()
 
 
+# Prüft, dass ein beim Herunterfahren wartender Versuch nach dem Neustart abgearbeitet wird.
 def test_shutdown_preserves_waiting_attempt_for_restart(tmp_path):
     db = saved_jobs(tmp_path)
     queue = queue_for(db, timeout=60)
@@ -105,6 +117,7 @@ def test_shutdown_preserves_waiting_attempt_for_restart(tmp_path):
         restarted.stop()
 
 
+# Prüft, ob die Queue den abbrechbaren Kindprozess mit der konfigurierten Frist verwendet.
 def test_application_factory_uses_cancellable_process_and_configured_deadline(monkeypatch):
     monkeypatch.setenv("SILVANUS_ANALYSIS_TIMEOUT_SECONDS", "1.5")
     queue = main.create_analysis_queue()
@@ -114,6 +127,7 @@ def test_application_factory_uses_cancellable_process_and_configured_deadline(mo
     assert inference.process_id is None
 
 
+# Prüft, dass ein ungültiges Zeitlimit bereits beim Aufbau der Queue auffällt.
 @pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "invalid"])
 def test_invalid_deadline_fails_at_startup_before_model_loading(monkeypatch, value):
     monkeypatch.setenv("SILVANUS_ANALYSIS_TIMEOUT_SECONDS", value)
@@ -121,10 +135,13 @@ def test_invalid_deadline_fails_at_startup_before_model_loading(monkeypatch, val
         main.create_analysis_queue()
 
 
+# Prüft, dass die Datenbanksperre nach verspätetem Shutdown bis zum tatsächlichen Worker-Ende
+# gilt.
 def test_failed_shutdown_keeps_database_locked_until_writer_exits(monkeypatch):
     entered, release = Event(), Event()
 
     class StuckWorker:
+        # Hält den Testworker am Leben, bis der Test seinen Abschluss ausdrücklich zulässt.
         def process_recording(self, *args, **kwargs):
             entered.set()
             release.wait(10)
@@ -141,6 +158,7 @@ def test_failed_shutdown_keeps_database_locked_until_writer_exits(monkeypatch):
                 pass
         release.set()
 
+        # Prüft durch einen Sperrversuch, ob die Datenbank wieder freigegeben ist.
         def lock_is_available():
             try:
                 with backend_instance_lock(config.DB_PATH):

@@ -1,3 +1,6 @@
+// Prüft die Zuordnung von Fragen, Antworten und Fehlern im Chatverlauf des
+// Controllers.
+
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +12,7 @@ import 'package:frontend/models/chat_response.dart';
 import 'package:frontend/services/api_request.dart';
 import 'package:frontend/services/chat_api.dart';
 
+// Erzeugt eine Chatantwort mit dem für die Anzeige oder Controllerprüfung vorgegebenen Text.
 ChatResponse _reply(String answer, {int total = 1}) => ChatResponse.fromJson({
   'answer': answer,
   'sources': [
@@ -26,16 +30,21 @@ ChatResponse _reply(String answer, {int total = 1}) => ChatResponse.fromJson({
   ],
 });
 
+/// Erkennt unerwartete Netzwerkaufrufe und beobachtet, wann der Testclient
+/// geschlossen wird.
 class _Client extends http.BaseClient {
   int sends = 0;
   int closes = 0;
 
+  // Meldet einen unerwarteten HTTP-Aufruf, damit der Test keine echte Netzwerkverbindung
+  // verwendet.
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) {
     sends++;
     throw StateError('Unerwarteter echter HTTP-Aufruf');
   }
 
+  // Zählt das Schließen des Clients, damit der Test seine Lebensdauer überprüfen kann.
   @override
   void close() {
     closes++;
@@ -43,14 +52,18 @@ class _Client extends http.BaseClient {
   }
 }
 
+/// Zeichnet Fragen auf und liefert die vom jeweiligen Test freigegebenen
+/// Antworten.
 class _Api extends ChatApi {
   final questions = <String>[];
   final requests = <Completer<ChatResponse>>[];
   Object? synchronousError;
 
+  // Bindet die kontrollierbaren Chatantworten an den Testclient.
   _Api(_Client client)
     : super(client: client, baseUrl: Uri.parse('http://testserver'));
 
+  // Zeichnet die Frage auf und lässt den Test die Antwort oder den Fehler bestimmen.
   @override
   Future<ChatResponse> ask(String question) {
     questions.add(question);
@@ -61,29 +74,36 @@ class _Api extends ChatApi {
   }
 }
 
+/// Stellt Chat-Controller und Test-API für erfolgreiche und fehlgeschlagene
+/// Fragen bereit.
 class _Harness {
   final client = _Client();
   late final api = _Api(client);
   late final controller = ChatController(api: api);
   bool _disposed = false;
 
+  // Gibt den Controller genau einmal frei, auch wenn der Test ihn bereits geschlossen hat.
   void disposeController() {
     if (_disposed) return;
     _disposed = true;
     controller.dispose();
   }
 
+  // Räumt den Testcontroller auf und schließt den dazugehörigen HTTP-Client.
   void close() {
     disposeController();
     client.close();
   }
 
+  // Sendet eine Frage über den Controller und schließt sie mit der gewünschten Antwort ab.
   Future<bool> succeed(String question, ChatResponse response) {
     final future = controller.send(question);
     api.requests.last.complete(response);
     return future;
   }
 
+  // Sendet eine Frage über den Controller und lässt ihre Antwort mit dem vorgegebenen Fehler
+  // scheitern.
   Future<bool> fail(String question, Object error) {
     final future = controller.send(question);
     api.requests.last.completeError(error);

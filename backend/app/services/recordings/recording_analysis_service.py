@@ -1,3 +1,5 @@
+# Ermittelt zu einer gespeicherten Aufnahme die WAV-Datei und übergibt sie an BirdNET.
+
 
 from pathlib import Path
 from app.analysis_result import AnalysisResult
@@ -8,7 +10,10 @@ from app.repositories.recording_repository import (
 )
 
 
+# Löst eine Aufnahme-ID zur gespeicherten WAV-Datei auf und liefert deren
+# BirdNET-Ergebnis.
 class RecordingAnalysisService:
+    # Verbindet die Suche nach der gespeicherten WAV mit dem Dienst für ihre Analyse.
     def __init__(self, birdnet_service, db_path: Path, upload_dir: Path):
         self.birdnet_service = birdnet_service
         self.db_path = db_path

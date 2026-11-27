@@ -1,3 +1,5 @@
+# Verfolgt einen Analyseauftrag von der HTTP-Anfrage bis zu den gespeicherten Treffern.
+
 
 import sqlite3
 import wave
@@ -9,9 +11,7 @@ from fastapi.testclient import TestClient
 from app import config, main
 from tests.analysis_examples import analysis_result
 
-from app.repositories.recording_repository import (
-    initialize_database,
-)
+from app.repositories.schema_migrations import migrate_database
 from app.repositories.detection_repository import (
     list_detections,
 )
@@ -26,7 +26,7 @@ def test_http_analysis_processes_recording_and_saves_results(
 ):
     # Arrange: Echte, isolierte SQLite-Datenbank
     db_path = tmp_path / "ecosense-test.db"
-    initialize_database(db_path)
+    migrate_database(db_path)
 
     monkeypatch.setattr(config, "DB_PATH", db_path)
 
@@ -73,6 +73,8 @@ def test_http_analysis_processes_recording_and_saves_results(
     analyzed_paths = []
 
     # Nur die ML-Inferenz simulieren
+    # Liefert die erwarteten Modelltreffer, während Queue, Worker und Datenbank im Test regulär
+    # arbeiten.
     def fake_birdnet_analyze(self, path):
         analyzed_paths.append(path)
         return analysis_result(expected_detections)
